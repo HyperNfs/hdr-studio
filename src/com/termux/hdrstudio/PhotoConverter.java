@@ -101,9 +101,9 @@ final class PhotoConverter {
         ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 20);
         try {
             enc.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            android.view.Surface in = enc.createInputSurface(); // must happen before start()
             enc.start();
 
-            android.view.Surface in = enc.createInputSurface();
             GlRenderer gl = new GlRenderer();
             try {
                 gl.initPhoto(in, bmp, strength);
@@ -236,7 +236,7 @@ final class PhotoConverter {
                 {0.0164f, 0.0880f, 0.8956f}};
         private final float[] lin = new float[256];
         private final float[] pq = new float[4098];
-        private final float white;
+        private final float white, peak;
         private final float[] tmp = new float[3];
 
         Value(float strength) {
@@ -246,7 +246,9 @@ final class PhotoConverter {
             }
             for (int i = 0; i <= 4096; i++) pq[i] = pqOetf(i);
             pq[4097] = 1f;
-            white = 100f + 900f * Math.max(0f, Math.min(1f, strength));
+            float st = Math.max(0f, Math.min(1f, strength));
+            white = 203f;                 // BT.2408 reference white, fixed
+            peak = 400f + 3600f * st;
         }
 
         private static float pqOetf(float nits) {
@@ -260,9 +262,12 @@ final class PhotoConverter {
             for (int i = 0; i < 3; i++) tmp[i] = M[i][0] * lr + M[i][1] * lg + M[i][2] * lb;
             float yv = 0.2627f * tmp[0] + 0.6780f * tmp[1] + 0.0593f * tmp[2];
             yv = Math.max(0f, Math.min(1f, yv));
-            float boost = 1f + 3f * yv * yv * yv;
+            // same curve as the shader: midtones ride at y * white, the top fifth stretches
+            float t = Math.max(0f, Math.min(1f, (yv - 0.9f) / 0.1f));
+            t = t * t * (3f - 2f * t);
+            float gain = 1f + (peak / white - 1f) * t;
             for (int i = 0; i < 3; i++) {
-                float nits = Math.max(0f, tmp[i]) * white * boost;
+                float nits = Math.max(0f, tmp[i]) * white * gain;
                 float code;
                 if (nits >= 4096f) {
                     code = 1f;

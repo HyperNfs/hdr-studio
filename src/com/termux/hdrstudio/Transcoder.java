@@ -502,6 +502,10 @@ public final class Transcoder {
     private MediaCodec createEncoder(EncoderSpec spec) throws IOException {
         if (spec.hdr) {
             MediaCodecInfo info = findEncoder(spec.mime, spec.width, spec.height, true);
+            boolean advertised = info != null;
+            // some MediaTek encoders do Main10 without advertising it, so try the plain
+            // HEVC encoder too before settling for 8-bit PQ
+            if (info == null) info = findEncoder(spec.mime, spec.width, spec.height, false);
             if (info != null) {
                 // 1: full HDR signalling, 2: no bit-depth key, 3: Main10 profile only
                 int[][] attempts = {{1}, {2}, {3}};
@@ -509,7 +513,8 @@ public final class Transcoder {
                     try {
                         MediaCodec c = MediaCodec.createByCodecName(info.getName());
                         c.configure(hdrFormat(spec, a[0]), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                        spec.note = "Main10, signalling variant " + a[0];
+                        spec.note = "Main10" + (advertised ? "" : " (not advertised)")
+                                + ", signalling variant " + a[0];
                         return c;
                     } catch (Exception e) {
                         Log.w(TAG, "HDR encoder attempt " + a[0] + " failed: " + e);

@@ -33,7 +33,7 @@ Pick a video or a photo. HDR Studio reads the color metadata, decides the direct
 
 - **Direction is automatic** — `KEY_COLOR_TRANSFER` of ST.2084 or HLG, or unlabelled BT.2020, means the file is already HDR and gets rolled back to SDR. Everything else goes the other way.
 - **GPU tone mapping** — every frame goes decoder → `SurfaceTexture` → GLSL → encoder input surface. Nothing touches a CPU pixel buffer.
-- **Brightness reads as a percentage of the peak** — 100 % is a 1000-nit peak (SDR white at 250 nits), which is where the slider used to stop; it now runs to 400 %, i.e. SDR white at 1000 nits and highlights at a 4000-nit peak. Highlights always sit 4× above white. BT.2408 puts the reference white at 203 nits, which is about 81 %. Too low a value is exactly why a converted clip can look darker than the original.
+- **Brightness is only the highlight peak** — 10 nits per percent, 400 nits at the bottom of the slider up to 4000 at the top, default 2000. SDR white never moves: it stays pinned to the BT.2408 reference white of 203 nits, so every pixel below 90 % of the signal keeps exactly the brightness, colour and contrast it had in the source. The last tenth of the range is what stretches into the peak. Turning the dial up cannot wash the picture out, because it cannot touch the midtones.
 - **Photos too** — the picker takes stills as well as video. A photo goes through the same shader and comes out as a 10-bit PQ HEIF from the device image encoder (`image/vnd.android.heic`); if that encoder refuses a surface, the pixels are converted on the CPU and written as a 16-bit PNG carrying a `cICP` chunk that says BT.2020 + PQ. Photos are saved to `Pictures/HDR Studio`.
 - **Audio is never re-encoded** — the AAC track is copied sample for sample, so it sounds exactly like the original.
 - **Survives backgrounding** — conversion runs in a foreground service with a live progress notification.
@@ -65,21 +65,26 @@ flowchart LR
 
 ```
 BT.709 inverse OETF → linear → BT.709→BT.2020 matrix
-  → white = 100 + 900·strength   (100 … 1000 nits)
-  → boost = 1 + 3·Y³              (4x highlight headroom)
-  → nits = linear·white·boost     → PQ OETF → 8-bit dithered code
+  → peak  = 400 + 3600·s          (400 … 4000 nits, s = slider)
+  → g     = 1 + (peak/203 − 1)·smoothstep(0.9, 1, Y)
+  → nits  = linear·203·g          → PQ OETF → dithered code
 ```
 
-The slider is a percentage of the peak, and the peak is 10 nits per percent:
+The slider is a percentage of the peak, and the peak is 10 nits per percent. Diffuse
+white is fixed at the BT.2408 reference of 203 nits — this is what makes the conversion
+faithful, and it is why the slider cannot wash the picture out:
 
-| slider | SDR white | highlight peak |
-| --- | --- | --- |
-| 40 % | 100 nits | 400 nits |
-| 100 % | 250 nits | 1 000 nits |
-| 250 % (default) | 625 nits | 2 500 nits |
-| 400 % | 1 000 nits | 4 000 nits |
+| slider | SDR white | highlight peak | headroom |
+| --- | --- | --- | --- |
+| 40 % | 203 nits | 400 nits | 1.97× |
+| 100 % | 203 nits | 1 000 nits | 4.9× |
+| 200 % (default) | 203 nits | 2 000 nits | 9.9× |
+| 400 % | 203 nits | 4 000 nits | 19.7× |
 
-Nothing clips, because the headroom moves with the white point.
+Everything below 90 % of the source signal is `y · 203`, i.e. exactly the SDR
+relationship, so contrast and saturation pass through untouched. Above that a smoothstep
+knee stretches the last tenth of the range up to the peak, which is where genuine
+highlights live. The gain tops out at peak/203, so nothing clips in the maths.
 
 **HDR → SDR**
 
@@ -96,9 +101,10 @@ The constants are checked against reference values in `tools/CheckMath.java` (`j
 | PQ(1000 nits) | 0.75183 |
 | PQ⁻¹(0.7518) | 999.75 nits |
 | BT.709 OETF round trip | exact |
-| SDR white @ 400 % | 4000.0 nits (1000 white × 4) |
-| 18 % grey @ 400 % | 183.1 nits |
-| slider position for a 203-nit white | 81 % (0.114 strength) |
+| SDR white @ 400 % | 4000.0 nits (203 white × 19.7) |
+| 18 % grey | 36.5 nits at every slider position |
+| midtone gain | 1.000 below Y = 0.9 (no lift, ever) |
+| mid grey vs slider | identical at 40 % and 400 % |
 | 1000-nit white → SDR linear | 0.9846 (no clip) |
 | BT.2020 white → BT.709 | 1.000 / 1.000 / 1.000 |
 

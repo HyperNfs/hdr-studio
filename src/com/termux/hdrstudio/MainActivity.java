@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     private int bg, card, cardHigh, onSurface, onVariant, outline, primary, onPrimary, container;
 
     // brightness reads as a percentage of the peak: 100% is 1000 nits, the old ceiling
-    private static final int PCT_MIN = 40, PCT_MAX = 400, PCT_DEFAULT = 250;
+    private static final int PCT_MIN = 40, PCT_MAX = 400, PCT_DEFAULT = 200;
 
     private int mode = Transcoder.MODE_AUTO;
     private int pct = PCT_DEFAULT;
@@ -367,9 +367,8 @@ public class MainActivity extends Activity {
     }
 
     private String hintFor(int p) {
-        int white = Math.round(100 + 900 * (p - PCT_MIN) / (float) (PCT_MAX - PCT_MIN));
-        return "SDR white sits at " + white + " nits, highlights reach " + white * 4
-                + ". 100% is the ceiling older versions had, so this now runs up to 400%.";
+        return "SDR white stays at 203 nits, highlights reach " + p * 10
+                + ". Colour and contrast are untouched; only the top of the range is stretched.";
     }
 
     /** Resolution and length of the picked file, filled in off the main thread. */

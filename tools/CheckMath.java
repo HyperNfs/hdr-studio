@@ -21,6 +21,23 @@ public class CheckMath {
         return lin < 0.018 ? lin * 4.5 : 1.099 * Math.pow(Math.max(lin, 0), 0.45) - 0.099;
     }
 
+    // the shader, in Java
+    static double peakNits(double s) {
+        return 400.0 + 3600.0 * s;
+    }
+
+    static double WHITE = 203.0;   // BT.2408 reference white, fixed
+
+    static double whiteNits(double s) {
+        return WHITE;
+    }
+
+    static double gain(double y, double s) {
+        double t = Math.max(0, Math.min(1, (y - 0.9) / 0.1));
+        t = t * t * (3 - 2 * t);
+        return 1.0 + (peakNits(s) / whiteNits(s) - 1.0) * t;
+    }
+
     static void near(String what, double got, double want, double tol) {
         if (Math.abs(got - want) > tol) {
             throw new AssertionError(what + ": got " + got + ", want " + want);
@@ -40,22 +57,39 @@ public class CheckMath {
         near("709 round trip 0.5", oetf709(invOetf709(0.5)), 0.5, 1e-3);
         near("709 white", invOetf709(1.0), 1.0, 1e-3);
 
-        // inverse tone map: white slides 100..1000 nits, highlights always 4x above it
-        double strength = 1.0, y = 1.0;
-        double white = 100.0 + 900.0 * strength;
-        double boost = 1.0 + 3.0 * Math.pow(y, 3);
-        near("SDR white -> nits", white * boost, 4000, 1e-6);
-        y = 0.18;
-        boost = 1.0 + 3.0 * Math.pow(y, 3);
-        near("18% grey -> nits", white * 0.18 * boost, 183.1, 0.5);
-        // the BT.2408 reference white lands at 81% of the slider
-        near("strength for 203 nits", 100.0 + 900.0 * 0.1144, 203, 0.5);
+        // inverse tone map: an SDR pixel keeps y * 203 nits exactly, and only the top
+        // tenth of the range is stretched towards the peak (smoothstep knee at 0.9)
+        for (double s : new double[]{0.0, 0.5833, 1.0}) {
+            double peak = peakNits(s), white = WHITE;
+            near("gain at SDR white, s=" + s, gain(1.0, s), peak / white, 1e-9);
+            near("nits at SDR white, s=" + s, white * gain(1.0, s), peak, 1e-6);
+            near("midtones untouched at 0.5, s=" + s, gain(0.5, s), 1.0, 1e-9);
+            near("black stays black, s=" + s, white * 0.0 * gain(0.0, s), 0.0, 1e-9);
+            near("18% grey, s=" + s, white * 0.18 * gain(0.18, s), 0.18 * white, 0.0);
+            // monotonic: brighter source must never produce darker output
+            double prev = -1;
+            for (int i = 0; i <= 400; i++) {
+                double y = i / 400.0, n = white * y * gain(y, s);
+                if (n < prev - 1e-9) throw new AssertionError("not monotonic at y=" + y);
+                prev = n;
+            }
+            // and it must not accelerate in the midtones
+            near("midtone slope, s=" + s, (white * 0.6 * gain(0.6, s) - white * 0.4 * gain(0.4, s)) / (0.2 * white),
+                    1.0, 1e-9);
+            near("nothing moves below the knee, s=" + s, gain(0.89, s), 1.0, 1e-9);
+        }
+        System.out.printf("  ok  %-32s %.1f nits (SDR white == reference)%n", "diffuse white", WHITE);
 
         // slider percent -> peak nits: 100% is the old 1000-nit ceiling, 400% is 4000
-        for (int[] c : new int[][]{{40, 400}, {100, 1000}, {250, 2500}, {400, 4000}}) {
-            double st = (c[0] - 40) / 360.0;
-            near("peak nits at " + c[0] + "%", (100.0 + 900.0 * st) * 4, c[1], 1e-6);
+        for (int[] c : new int[][]{{40, 400}, {100, 1000}, {200, 2000}, {400, 4000}}) {
+            near("peak nits at " + c[0] + "%", peakNits((c[0] - 40) / 360.0), c[1], 1e-6);
+            // 203 nits of white against that peak must stay a real HDR grade, not a wash
+            double hr = c[1] / WHITE;
+            if (hr < 1.9 || hr > 20.0) throw new AssertionError("headroom out of range at " + c[0] + "%: " + hr);
+            System.out.printf("  ok  %-32s %.2fx%n", "headroom at " + c[0] + "%", hr);
         }
+        // a midtone must be identical at every slider position (colour must not follow brightness)
+        near("mid grey independent of slider", gain(0.5, 0.0), gain(0.5, 1.0), 1e-9);
 
         // HDR->SDR: 1000 nit white must land below clipping
         double x = 1000 / 203.0;

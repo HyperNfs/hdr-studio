@@ -87,13 +87,14 @@ final class GlRenderer {
             + "      dot(lin, vec3(0.0691, 0.9195, 0.0114)),\n"
             + "      dot(lin, vec3(0.0164, 0.0880, 0.8956)));\n"
             + "    float y = dot(lin2020, vec3(0.2627, 0.6780, 0.0593));\n"
-            // SDR white sits 100..1000 nits inside the HDR container (BT.2408 puts the
-            // reference at 203); the slider picks where and the highlight headroom is 4x,
-            // so peak white runs from 400 to 4000 nits.
-            + "    float white = 100.0 + 900.0 * uStrength;\n"
-            + "    float headroom = 4.0;\n"
-            + "    float boost = 1.0 + (headroom - 1.0) * pow(clamp(y, 0.0, 1.0), 3.0);\n"
-            + "    vec3 nits = lin2020 * white * boost;\n"
+            // BT.2408 reference white (203 nits) is fixed: an SDR pixel keeps its exact
+            // brightness, so colour, saturation and contrast arrive untouched, and the
+            // slider only moves the highlight peak (10 nits per percent, 400..4000). Any
+            // global gain, however small, is what made the picture look washed out before.
+            + "    float peak = 400.0 + 3600.0 * uStrength;\n"
+            + "    float t = smoothstep(0.90, 1.0, clamp(y, 0.0, 1.0));\n"
+            + "    float gain = 1.0 + (peak / 203.0 - 1.0) * t;\n"
+            + "    vec3 nits = lin2020 * 203.0 * gain;\n"
             + "    vec3 code = vec3(pqOetf(nits.r), pqOetf(nits.g), pqOetf(nits.b));\n"
             + "    float d = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);\n"
             + "    gl_FragColor = vec4(code + (d - 0.5) / 255.0, 1.0);\n"
