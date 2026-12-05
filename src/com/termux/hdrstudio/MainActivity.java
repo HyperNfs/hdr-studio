@@ -151,7 +151,7 @@ public class MainActivity extends Activity {
         strengthCard = card();
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        TextView l = label("HIGHLIGHT BOOST");
+        TextView l = label("BRIGHTNESS");
         row.addView(l, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         tvStrengthValue = text("60%", 13, primary, "sans-serif-medium");
         row.addView(tvStrengthValue);
@@ -182,7 +182,7 @@ public class MainActivity extends Activity {
         });
         strengthCard.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
-        TextView hint = text("How far highlights are pushed above 100 nits, up to a 1000-nit peak.",
+        TextView hint = text("Sets how bright SDR white sits inside the HDR file, 100 to 400 nits. Highlights always reach a 1000-nit peak.",
                 12, onVariant, "sans-serif");
         strengthCard.addView(hint);
         strengthCard.setVisibility(View.GONE);

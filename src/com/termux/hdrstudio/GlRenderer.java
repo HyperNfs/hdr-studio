@@ -85,9 +85,12 @@ final class GlRenderer {
             + "      dot(lin, vec3(0.0691, 0.9195, 0.0114)),\n"
             + "      dot(lin, vec3(0.0164, 0.0880, 0.8956)));\n"
             + "    float y = dot(lin2020, vec3(0.2627, 0.6780, 0.0593));\n"
-            + "    float headroom = 1.0 + 9.0 * uStrength;\n"
+            // SDR white sits 100..400 nits inside the HDR container (BT.2408 puts the
+            // reference at 203); the slider picks where. Peak white is always 1000 nits.
+            + "    float white = 100.0 + 300.0 * uStrength;\n"
+            + "    float headroom = 1000.0 / white;\n"
             + "    float boost = 1.0 + (headroom - 1.0) * pow(clamp(y, 0.0, 1.0), 3.0);\n"
-            + "    vec3 nits = lin2020 * 100.0 * boost;\n"
+            + "    vec3 nits = lin2020 * white * boost;\n"
             + "    vec3 code = vec3(pqOetf(nits.r), pqOetf(nits.g), pqOetf(nits.b));\n"
             + "    float d = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);\n"
             + "    gl_FragColor = vec4(code + (d - 0.5) / 255.0, 1.0);\n"

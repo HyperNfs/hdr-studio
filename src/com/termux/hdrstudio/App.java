@@ -23,9 +23,17 @@ public class App extends Application {
         });
     }
 
-    /** Overwrites Download/HDR Studio/<name> with a short text note. */
+    private static String lastReport = "";
+
+    /** Overwrites Download/HDR Studio/hdrstudio-last.txt with a short text note. */
     public static void report(android.content.Context c, String text) {
+        lastReport = text;
         write(c, "hdrstudio-last.txt", text);
+    }
+
+    /** Adds one more fact to the report written earlier. */
+    public static void append(android.content.Context c, String text) {
+        report(c, lastReport + " | " + text);
     }
 
     static void write(android.content.Context c, String name, String text) {

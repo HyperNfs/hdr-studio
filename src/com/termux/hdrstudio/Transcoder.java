@@ -184,10 +184,11 @@ public final class Transcoder {
         EncoderSpec spec = hdr ? hevc10bitSpec(outW, outH, fps) : avc8bitSpec(outW, outH, fps);
 
         currentStep = "Starting encoder";
+        MediaCodec encoder = createEncoder(spec);
         App.report(ctx, "source " + srcW + "x" + srcH + " rot=" + rotation
                 + " -> output " + outW + "x" + outH + " mode=" + mode
-                + " encoder=" + spec.mime + " " + spec.note);
-        MediaCodec encoder = createEncoder(spec);
+                + " strength=" + strength
+                + " encoder=" + spec.mime + " note=" + spec.note);
         Surface encSurface = encoder.createInputSurface();
 
         GlRenderer gl = new GlRenderer();
@@ -294,7 +295,9 @@ public final class Transcoder {
             }
             if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 if (muxVideoTrack < 0) {
-                    muxVideoTrack = muxer.addTrack(encoder.getOutputFormat());
+                    MediaFormat actual = encoder.getOutputFormat();
+                    App.append(ctx, "actual: " + describe(actual));
+                    muxVideoTrack = muxer.addTrack(actual);
                     startMuxer();
                 }
                 continue;
@@ -378,6 +381,44 @@ public final class Transcoder {
 
     // ---------------------------------------------------------------- encoder setup
 
+    /** One line per HEVC encoder: name and whether it advertises a Main10 profile. */
+    private static String hevcEncoders() {
+        StringBuilder sb = new StringBuilder();
+        for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+            if (!info.isEncoder() || info.isAlias()) continue;
+            boolean hevc = false;
+            for (String t : info.getSupportedTypes()) if (t.equalsIgnoreCase("video/hevc")) hevc = true;
+            if (!hevc) continue;
+            boolean main10 = false;
+            try {
+                for (MediaCodecInfo.CodecProfileLevel pl : info.getCapabilitiesForType("video/hevc").profileLevels) {
+                    if (pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10
+                            || pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10
+                            || pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus) main10 = true;
+                }
+            } catch (Exception ignored) {
+            }
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(info.getName()).append(main10 ? "[Main10]" : "[Main]");
+        }
+        return sb.toString();
+    }
+
+    /** Colour/profile tags the encoder really wrote, for the diagnostics file. */
+    private static String describe(MediaFormat f) {
+        StringBuilder sb = new StringBuilder();
+        String[] keys = {MediaFormat.KEY_PROFILE, MediaFormat.KEY_COLOR_STANDARD,
+                MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.KEY_COLOR_RANGE};
+        String[] names = {"profile", "standard", "transfer", "range"};
+        for (int i = 0; i < keys.length; i++) {
+            if (f.containsKey(keys[i])) {
+                if (sb.length() > 0) sb.append(" ");
+                sb.append(names[i]).append("=").append(f.getInteger(keys[i]));
+            }
+        }
+        return sb.length() == 0 ? "no tags" : sb.toString();
+    }
+
     private static final class EncoderSpec {
         String mime;
         int width, height, fps, bitrate;
@@ -431,7 +472,7 @@ public final class Transcoder {
             }
             // device cannot do 10-bit: fall back to 8-bit BT.2020 PQ (still tagged HDR)
             spec.hdr = false;
-            spec.note = "8-bit HEVC fallback";
+            spec.note = "8-bit fallback; encoders=" + hevcEncoders();
             MediaCodec c = createSdrHevc(spec);
             Log.w(TAG, "No Main10 encoder, using 8-bit HEVC");
             return c;
