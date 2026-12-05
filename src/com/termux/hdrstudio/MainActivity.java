@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     private int mode = Transcoder.MODE_AUTO;
     private float strength = 0.6f;
     private Uri source;
-    private String sourceLabel = "Tap to choose a video";
+    private String sourceLabel = "Tap to choose a video or photo";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -141,7 +141,7 @@ public class MainActivity extends Activity {
         tvDirection.setPadding(0, 0, 0, dp(16));
         tvDirection.setVisibility(View.GONE);
         srcCard.addView(tvDirection);
-        TextView pick = pill("Choose video", true);
+        TextView pick = pill("Choose file", true);
         pick.setOnClickListener(v -> pickVideo());
         pressSpring(pick);
         srcCard.addView(pick);
@@ -182,7 +182,7 @@ public class MainActivity extends Activity {
         });
         strengthCard.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
-        TextView hint = text("Sets how bright SDR white sits inside the HDR file, 100 to 400 nits. Highlights always reach a 1000-nit peak.",
+        TextView hint = text("Sets how bright SDR white sits inside the HDR file, 100 nits to a full 1000. Highlights go 4x above it, up to a 4000-nit peak.",
                 12, onVariant, "sans-serif");
         strengthCard.addView(hint);
         strengthCard.setVisibility(View.GONE);
@@ -296,7 +296,8 @@ public class MainActivity extends Activity {
     private void pickVideo() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType("video/*");
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"video/*", "image/*"});
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(i, REQ_PICK);
     }
@@ -322,6 +323,15 @@ public class MainActivity extends Activity {
     private void detectDirection(Uri uri) {
         tvDirection.setVisibility(View.GONE);
         strengthCard.setVisibility(View.GONE);
+        String type = getContentResolver().getType(uri);
+        if (type != null && type.startsWith("image/")) {
+            // photos are only ever pushed up to HDR, so the strength dial always applies
+            mode = Transcoder.MODE_SDR_TO_HDR;
+            tvDirection.setText("PHOTO \u2192 HDR10");
+            tvDirection.setVisibility(View.VISIBLE);
+            strengthCard.setVisibility(View.VISIBLE);
+            return;
+        }
         new Thread(() -> {
             final int m = Transcoder.detectMode(MainActivity.this, uri);
             ui.post(() -> {
@@ -425,20 +435,22 @@ public class MainActivity extends Activity {
         Object tag = resultCard.getTag();
         if (!(tag instanceof Uri)) return;
         Uri uri = (Uri) tag;
+        String mime = getContentResolver().getType(uri);
+        if (mime == null) mime = "video/mp4";
         if (share) {
             Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("video/mp4");
+            i.setType(mime);
             i.putExtra(Intent.EXTRA_STREAM, uri);
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(i, "Share video"));
+            startActivity(Intent.createChooser(i, "Share"));
         } else {
             Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(uri, "video/mp4");
+            i.setDataAndType(uri, mime);
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             try {
                 startActivity(i);
             } catch (Exception e) {
-                Toast.makeText(this, "No video player found", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "No app can open that file", Toast.LENGTH_SHORT).show();
             }
         }
     }

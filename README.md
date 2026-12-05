@@ -29,7 +29,8 @@ Pick a video. HDR Studio reads the color metadata, decides the direction itself,
 
 - **Direction is automatic** — `KEY_COLOR_TRANSFER` of ST.2084 or HLG, or unlabelled BT.2020, means the file is already HDR and gets rolled back to SDR. Everything else goes the other way.
 - **GPU tone mapping** — every frame goes decoder → `SurfaceTexture` → GLSL → encoder input surface. Nothing touches a CPU pixel buffer.
-- **Brightness** — the slider sets where SDR white sits inside the HDR file, 100 to 400 nits (BT.2408 puts the reference at 203). Highlights keep reaching a 1000-nit peak, so pushing white up does not blow them out. Too low a value is exactly why a converted clip can look darker than the original.
+- **Brightness** — the slider sets where SDR white sits inside the HDR file, from 100 nits up to a full 1000, with highlights 4x above it (a 4000-nit peak at the top of the range). BT.2408 puts the reference white at 203. Too low a value is exactly why a converted clip can look darker than the original.
+- **Photos too** — the picker takes stills as well as video. A photo goes through the same shader and comes out as a 10-bit PQ HEIF from the device image encoder (`image/vnd.android.heic`); if that encoder refuses a surface, the pixels are converted on the CPU and written as a 16-bit PNG carrying a `cICP` chunk that says BT.2020 + PQ. Photos are saved to `Pictures/HDR Studio`.
 - **Audio is never re-encoded** — the AAC track is copied sample for sample, so it sounds exactly like the original.
 - **Survives backgrounding** — conversion runs in a foreground service with a live progress notification.
 - **Material 3 Expressive, hand-drawn** — dynamic system colors on Android 12+, oversized type, rounded containers, spring-press feedback. Zero libraries; it is all framework views.

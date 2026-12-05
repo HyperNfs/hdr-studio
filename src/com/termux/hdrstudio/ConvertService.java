@@ -95,6 +95,17 @@ public class ConvertService extends Service {
         String name = null;
         try {
             ContentResolver cr = getContentResolver();
+            String type = cr.getType(src);
+            if (type != null && type.startsWith("image/")) {
+                st.step = "Converting photo";
+                String photoBase = stripExt(displayName(cr, src));
+                PhotoConverter.Result pr = PhotoConverter.convert(this, src, photoBase, strength);
+                st.output = pr.uri;
+                st.outputName = pr.name;
+                st.progress = 1f;
+                st.step = "Done";
+                return;
+            }
             if (mode == Transcoder.MODE_AUTO) {
                 mode = Transcoder.detectMode(this, src);
                 st.mode = mode;

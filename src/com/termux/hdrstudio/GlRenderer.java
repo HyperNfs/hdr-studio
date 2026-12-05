@@ -35,6 +35,7 @@ final class GlRenderer {
     private int uTexMatrix, uMode, uStrength;
     private int texId;
     private int texW, texH;
+    private boolean photo;
 
     private final float[] texMatrix = new float[16];
     private final float[] uvRot = new float[16];
@@ -85,10 +86,11 @@ final class GlRenderer {
             + "      dot(lin, vec3(0.0691, 0.9195, 0.0114)),\n"
             + "      dot(lin, vec3(0.0164, 0.0880, 0.8956)));\n"
             + "    float y = dot(lin2020, vec3(0.2627, 0.6780, 0.0593));\n"
-            // SDR white sits 100..400 nits inside the HDR container (BT.2408 puts the
-            // reference at 203); the slider picks where. Peak white is always 1000 nits.
-            + "    float white = 100.0 + 300.0 * uStrength;\n"
-            + "    float headroom = 1000.0 / white;\n"
+            // SDR white sits 100..1000 nits inside the HDR container (BT.2408 puts the
+            // reference at 203); the slider picks where and the highlight headroom is 4x,
+            // so peak white runs from 400 to 4000 nits.
+            + "    float white = 100.0 + 900.0 * uStrength;\n"
+            + "    float headroom = 4.0;\n"
             + "    float boost = 1.0 + (headroom - 1.0) * pow(clamp(y, 0.0, 1.0), 3.0);\n"
             + "    vec3 nits = lin2020 * white * boost;\n"
             + "    vec3 code = vec3(pqOetf(nits.r), pqOetf(nits.g), pqOetf(nits.b));\n"
@@ -108,6 +110,16 @@ final class GlRenderer {
 
     /** Builds the EGL chain. rotation is clockwise degrees (0/90/180/270). */
     void init(Surface encoderSurface, int srcW, int srcH, int rotation, int mode, float strength) {
+        init(encoderSurface, null, srcW, srcH, rotation, mode, strength);
+    }
+
+    /** Same chain, but the source is one still bitmap instead of a video stream. */
+    void initPhoto(Surface encoderSurface, android.graphics.Bitmap bmp, float strength) {
+        init(encoderSurface, bmp, bmp.getWidth(), bmp.getHeight(), 0, Transcoder.MODE_SDR_TO_HDR, strength);
+    }
+
+    private void init(Surface encoderSurface, android.graphics.Bitmap bmp, int srcW, int srcH,
+                      int rotation, int mode, float strength) {
         texW = srcW;
         texH = srcH;
 
@@ -134,7 +146,7 @@ final class GlRenderer {
         if (!EGL14.eglMakeCurrent(display, window, window, context)) throw new RuntimeException("eglMakeCurrent failed");
 
         int vs = compile(GLES20.GL_VERTEX_SHADER, VERT);
-        int fs = compile(GLES20.GL_FRAGMENT_SHADER, FRAG);
+        int fs = compile(GLES20.GL_FRAGMENT_SHADER, bmp == null ? FRAG : frag2D());
         program = GLES20.glCreateProgram();
         GLES20.glAttachShader(program, vs);
         GLES20.glAttachShader(program, fs);
@@ -150,12 +162,33 @@ final class GlRenderer {
         int[] tex = new int[1];
         GLES20.glGenTextures(1, tex, 0);
         texId = tex[0];
+        if (bmp != null) {
+            photo = true;
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+            android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0);
+            // bitmap row 0 is the top of the picture, GL's v=0 is the bottom row
+            android.opengl.Matrix.setIdentityM(uvRot, 0);
+            android.opengl.Matrix.scaleM(uvRot, 0, 1f, -1f, 1f);
+            android.opengl.Matrix.translateM(uvRot, 0, 0f, 1f, 0f);
+            android.opengl.Matrix.setIdentityM(texMatrix, 0);
+        } else {
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId);
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
 
+        if (photo) {
+            GLES20.glUseProgram(program);
+            GLES20.glUniform1f(uMode, 0f);
+            GLES20.glUniform1f(uStrength, Math.max(0f, Math.min(1f, strength)));
+            GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+            return;
+        }
         texture = new SurfaceTexture(texId);
         texture.setDefaultBufferSize(srcW, srcH);
         texture.setOnFrameAvailableListener(st -> {
@@ -166,9 +199,11 @@ final class GlRenderer {
         }, new Handler(Looper.getMainLooper())); // must be a live looper or frames never wake us
         inputSurface = new Surface(texture);
 
+        }
+
         // Rotate the sampled coordinates, not the quad: the quad already spans the (portrait)
         // viewport 1:1, so rotating the geometry would stretch the picture.
-        android.opengl.Matrix.setIdentityM(uvRot, 0);
+        if (bmp == null) android.opengl.Matrix.setIdentityM(uvRot, 0);
         android.opengl.Matrix.translateM(uvRot, 0, 0.5f, 0.5f, 0f);
         android.opengl.Matrix.rotateM(uvRot, 0, rotation, 0f, 0f, 1f);
         android.opengl.Matrix.translateM(uvRot, 0, -0.5f, -0.5f, 0f);
@@ -177,6 +212,12 @@ final class GlRenderer {
         GLES20.glUniform1f(uMode, mode == Transcoder.MODE_HDR_TO_SDR ? 1f : 0f);
         GLES20.glUniform1f(uStrength, Math.max(0f, Math.min(1f, strength)));
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+    }
+
+    /** The same fragment program, sampling a plain 2D texture instead of the camera/OES one. */
+    private static String frag2D() {
+        return FRAG.replace("#extension GL_OES_EGL_image_external : require\n", "")
+                .replace("samplerExternalOES", "sampler2D");
     }
 
     private static int compile(int type, String src) {
@@ -213,8 +254,10 @@ final class GlRenderer {
     }
 
     void drawFrame(long ptsUs, int outW, int outH) {
-        texture.updateTexImage();
-        texture.getTransformMatrix(texMatrix);
+        if (texture != null) {
+            texture.updateTexImage();
+            texture.getTransformMatrix(texMatrix);
+        }
         android.opengl.Matrix.multiplyMM(texCombined, 0, texMatrix, 0, uvRot, 0);
         GLES20.glViewport(0, 0, outW, outH);
         GLES20.glUseProgram(program);
@@ -227,7 +270,11 @@ final class GlRenderer {
         GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, quad);
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId);
+        if (photo) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId);
+        } else {
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId);
+        }
         GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uTex"), 0);
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);

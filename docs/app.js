@@ -60,10 +60,10 @@ void main() {
       dot(lin, vec3(0.0691, 0.9195, 0.0114)),
       dot(lin, vec3(0.0164, 0.0880, 0.8956)));
     float y = dot(lin2020, vec3(0.2627, 0.6780, 0.0593));
-    // SDR white sits 100..400 nits inside the HDR container (BT.2408 reference: 203);
-    // the slider picks where. Peak white is always 1000 nits.
-    float white = 100.0 + 300.0 * uStrength;
-    float headroom = 1000.0 / white;
+    // SDR white sits 100..1000 nits inside the HDR container (BT.2408 reference: 203);
+    // the slider picks where, with 4x highlight headroom, so peak white is 400..4000 nits.
+    float white = 100.0 + 900.0 * uStrength;
+    float headroom = 4.0;
     float boost = 1.0 + (headroom - 1.0) * pow(clamp(y, 0.0, 1.0), 3.0);
     vec3 nits = lin2020 * white * boost;
     vec3 code = vec3(pqOetf(nits.r), pqOetf(nits.g), pqOetf(nits.b));
