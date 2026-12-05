@@ -36,16 +36,18 @@ final class PhotoConverter {
     }
 
     /** Decodes, renders and encodes one photo. Photos only go SDR -> HDR. */
-    static Result convert(Context ctx, Uri src, String base, float strength) throws Exception {
+    static Result convert(Context ctx, Uri src, String base, float strength,
+                          java.util.function.BooleanSupplier cancel) throws Exception {
         Bitmap bmp = decode(ctx, src);
         Result r = new Result();
         try {
-            r.uri = writeHeic(ctx, bmp, base, strength);
+            r.uri = writeHeic(ctx, bmp, base, strength, cancel);
             r.note = "heic " + bmp.getWidth() + "x" + bmp.getHeight();
         } catch (Throwable e) {
+            if (isCancel(e)) throw new Exception("Cancelled");
             // no usable image encoder: a 16-bit PNG tagged cICP still carries the PQ signal
             App.append(ctx, "photo: heic failed (" + e + "), writing 16-bit PNG");
-            r.uri = writePng(ctx, bmp, base, strength);
+            r.uri = writePng(ctx, bmp, base, strength, cancel);
             r.note = "png16 " + bmp.getWidth() + "x" + bmp.getHeight();
         }
         r.name = nameOf(ctx, r.uri);
@@ -74,7 +76,12 @@ final class PhotoConverter {
 
     // ------------------------------------------------------------------ HEIF encoder
 
-    private static Uri writeHeic(Context ctx, Bitmap bmp, String base, float strength) throws Exception {
+    private static boolean isCancel(Throwable e) {
+        return "Cancelled".equals(e.getMessage());
+    }
+
+    private static Uri writeHeic(Context ctx, Bitmap bmp, String base, float strength,
+                                 java.util.function.BooleanSupplier cancel) throws Exception {
         int w = align16(bmp.getWidth()), h = align16(bmp.getHeight());
 
         MediaFormat f = MediaFormat.createVideoFormat("image/vnd.android.heic", w, h);
@@ -91,41 +98,51 @@ final class PhotoConverter {
         }
 
         MediaCodec enc = MediaCodec.createEncoderByType("image/vnd.android.heic");
-        enc.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-        enc.start();
-
-        android.view.Surface in = enc.createInputSurface();
-        GlRenderer gl = new GlRenderer();
-        gl.initPhoto(in, bmp, strength);
-        gl.drawFrame(0, w, h);
-        gl.release();
-        in.release();
-        enc.signalEndOfInputStream();
-
         ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 20);
-        MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
-        long deadline = SystemClock.uptimeMillis() + 30000;
-        boolean eos = false;
-        while (!eos) {
-            int idx = enc.dequeueOutputBuffer(bi, 2000);
-            if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                App.append(ctx, "heic format " + enc.getOutputFormat());
-            } else if (idx >= 0) {
-                ByteBuffer bb = enc.getOutputBuffer(idx);
-                if (bb != null && bi.size > 0) {
-                    byte[] d = new byte[bi.size];
-                    bb.position(bi.offset);
-                    bb.get(d);
-                    out.write(d);
-                }
-                enc.releaseOutputBuffer(idx, false);
-                if ((bi.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) eos = true;
-            } else if (SystemClock.uptimeMillis() > deadline) {
-                throw new Exception("HEIF encoder timed out");
+        try {
+            enc.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            enc.start();
+
+            android.view.Surface in = enc.createInputSurface();
+            GlRenderer gl = new GlRenderer();
+            try {
+                gl.initPhoto(in, bmp, strength);
+                gl.drawFrame(0, w, h);
+            } finally {
+                gl.release();
+                in.release();
             }
+            enc.signalEndOfInputStream();
+
+            MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
+            long deadline = SystemClock.uptimeMillis() + 30000;
+            boolean eos = false;
+            while (!eos) {
+                if (cancel != null && cancel.getAsBoolean()) throw new Exception("Cancelled");
+                int idx = enc.dequeueOutputBuffer(bi, 2000);
+                if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    App.append(ctx, "heic format " + enc.getOutputFormat());
+                } else if (idx >= 0) {
+                    ByteBuffer bb = enc.getOutputBuffer(idx);
+                    if (bb != null && bi.size > 0) {
+                        byte[] d = new byte[bi.size];
+                        bb.position(bi.offset);
+                        bb.get(d);
+                        out.write(d);
+                    }
+                    enc.releaseOutputBuffer(idx, false);
+                    if ((bi.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) eos = true;
+                } else if (SystemClock.uptimeMillis() > deadline) {
+                    throw new Exception("HEIF encoder timed out");
+                }
+            }
+        } finally {
+            try {
+                enc.stop();
+            } catch (Exception ignored) {
+            }
+            enc.release();
         }
-        enc.stop();
-        enc.release();
 
         byte[] bytes = out.toByteArray();
         if (bytes.length < 1024) throw new Exception("HEIF encoder produced nothing");
@@ -134,14 +151,16 @@ final class PhotoConverter {
 
     // ------------------------------------------------------------------ 16-bit PNG fallback
 
-    private static Uri writePng(Context ctx, Bitmap bmp, String base, float strength) throws Exception {
+    private static Uri writePng(Context ctx, Bitmap bmp, String base, float strength,
+                                java.util.function.BooleanSupplier cancel) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream(1 << 20);
-        writePngBytes(bmp, strength, bos);
+        writePngBytes(bmp, strength, bos, cancel);
         return save(ctx, base + "_HDR.png", "image/png", bos.toByteArray());
     }
 
     /** RGB48 PNG with a cICP chunk marking BT.2020 primaries and the PQ transfer. */
-    static void writePngBytes(Bitmap bmp, float strength, OutputStream raw) throws Exception {
+    static void writePngBytes(Bitmap bmp, float strength, OutputStream raw,
+                              java.util.function.BooleanSupplier cancel) throws Exception {
         int w = bmp.getWidth(), h = bmp.getHeight();
         DataOutputStream out = new DataOutputStream(raw);
         out.write(new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A});
@@ -160,6 +179,7 @@ final class PhotoConverter {
         Value v = new Value(strength);
 
         for (int y = 0; y < h; y++) {
+            if (cancel != null && cancel.getAsBoolean()) throw new Exception("Cancelled");
             bmp.getPixels(px, 0, w, 0, y, w, 1);
             row[0] = 0;
             for (int x = 0; x < w; x++) {
@@ -188,10 +208,11 @@ final class PhotoConverter {
         out.flush();
     }
 
+    private static final byte[] DEFLATE_BUF = new byte[1 << 16];
+
     private static void deflate(Deflater d, ByteArrayOutputStream sink) {
-        byte[] buf = new byte[1 << 16];
-        int n = d.deflate(buf);
-        if (n > 0) sink.write(buf, 0, n);
+        int n = d.deflate(DEFLATE_BUF);
+        if (n > 0) sink.write(DEFLATE_BUF, 0, n);
     }
 
     private static void chunk(DataOutputStream out, String type, byte[] data) throws Exception {

@@ -43,6 +43,8 @@ public class ConvertService extends Service {
         public volatile Uri output;
         public volatile String outputName;
         public volatile Transcoder transcoder;
+        public volatile boolean cancelled;
+        public volatile boolean photo;
         public volatile long finishedAt;
 
         public boolean finished() {
@@ -64,9 +66,12 @@ public class ConvertService extends Service {
 
         if (ACTION_CANCEL.equals(intent.getAction())) {
             State s = state;
+            s.cancelled = true;
             if (s.transcoder != null) s.transcoder.cancel();
             return START_NOT_STICKY;
         }
+
+        if (state.running) return START_NOT_STICKY; // one conversion at a time
 
         Uri src = intent.getParcelableExtra(EXTRA_SRC);
         int mode = intent.getIntExtra(EXTRA_MODE, Transcoder.MODE_AUTO);
@@ -97,9 +102,12 @@ public class ConvertService extends Service {
             ContentResolver cr = getContentResolver();
             String type = cr.getType(src);
             if (type != null && type.startsWith("image/")) {
+                st.photo = true;
+                st.mode = Transcoder.MODE_SDR_TO_HDR;
                 st.step = "Converting photo";
                 String photoBase = stripExt(displayName(cr, src));
-                PhotoConverter.Result pr = PhotoConverter.convert(this, src, photoBase, strength);
+                PhotoConverter.Result pr = PhotoConverter.convert(this, src, photoBase, strength,
+                        () -> st.cancelled);
                 st.output = pr.uri;
                 st.outputName = pr.name;
                 st.progress = 1f;
@@ -212,7 +220,8 @@ public class ConvertService extends Service {
         int pct = st.progress < 0 ? 0 : Math.round(st.progress * 100);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle(st.mode == Transcoder.MODE_SDR_TO_HDR ? "SDR \u2192 HDR10"
+                .setContentTitle(st.photo ? "Photo \u2192 HDR10"
+                        : st.mode == Transcoder.MODE_SDR_TO_HDR ? "SDR \u2192 HDR10"
                         : st.mode == Transcoder.MODE_HDR_TO_SDR ? "HDR \u2192 SDR" : "Remuxing")
                 .setContentText(starting ? "Preparing" : pct + "%")
                 .setProgress(100, pct, false)

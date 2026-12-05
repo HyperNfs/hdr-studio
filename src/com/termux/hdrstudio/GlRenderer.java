@@ -32,7 +32,8 @@ final class GlRenderer {
     private Surface inputSurface;
 
     private int program;
-    private int uTexMatrix, uMode, uStrength;
+    private int uTexMatrix, uMode, uStrength, uTex, aPos;
+    private FloatBuffer quad;
     private int texId;
     private int texW, texH;
     private boolean photo;
@@ -158,6 +159,10 @@ final class GlRenderer {
         uTexMatrix = GLES20.glGetUniformLocation(program, "uTexMatrix");
         uMode = GLES20.glGetUniformLocation(program, "uMode");
         uStrength = GLES20.glGetUniformLocation(program, "uStrength");
+        uTex = GLES20.glGetUniformLocation(program, "uTex");
+        aPos = GLES20.glGetAttribLocation(program, "aPos");
+        quad = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        quad.put(new float[]{-1, -1, 1, -1, -1, 1, 1, 1}).position(0);
 
         int[] tex = new int[1];
         GLES20.glGenTextures(1, tex, 0);
@@ -181,14 +186,6 @@ final class GlRenderer {
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
-
-        if (photo) {
-            GLES20.glUseProgram(program);
-            GLES20.glUniform1f(uMode, 0f);
-            GLES20.glUniform1f(uStrength, Math.max(0f, Math.min(1f, strength)));
-            GLES20.glDisable(GLES20.GL_DEPTH_TEST);
-            return;
-        }
         texture = new SurfaceTexture(texId);
         texture.setDefaultBufferSize(srcW, srcH);
         texture.setOnFrameAvailableListener(st -> {
@@ -263,9 +260,6 @@ final class GlRenderer {
         GLES20.glUseProgram(program);
         GLES20.glUniformMatrix4fv(uTexMatrix, 1, false, texCombined, 0);
 
-        FloatBuffer quad = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
-        quad.put(new float[]{-1, -1, 1, -1, -1, 1, 1, 1}).position(0);
-        int aPos = GLES20.glGetAttribLocation(program, "aPos");
         GLES20.glEnableVertexAttribArray(aPos);
         GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, quad);
 
@@ -275,7 +269,7 @@ final class GlRenderer {
         } else {
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId);
         }
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uTex"), 0);
+        GLES20.glUniform1i(uTex, 0);
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
         GLES20.glDisableVertexAttribArray(aPos);

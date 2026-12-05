@@ -128,7 +128,7 @@ function createRenderer(canvas) {
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
       gl.uniform1f(uMode, state.mode === SDR_TO_HDR ? 0 : 1);
-      gl.uniform1f(uStrength, Number($("strength").value));
+      gl.uniform1f(uStrength, pctToStrength(Number($("strength").value)));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     },
   };
@@ -138,6 +138,9 @@ function createRenderer(canvas) {
 
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 const fmtBytes = (n) => n > 1e9 ? (n / 1e9).toFixed(2) + " GB" : n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.round(n / 1e3) + " KB";
+// the slider reads as a percentage of the peak: 100% is the old 1000-nit ceiling
+const pctToStrength = (p) => (p - 40) / 360;
+
 const fmtTime = (s) => isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "—";
 
 function outputSize() {
@@ -490,7 +493,7 @@ function boot() {
   $("mode-hdr").onclick = () => setMode(HDR_TO_SDR);
 
   $("strength").addEventListener("input", (e) => {
-    $("strength-out").textContent = Number(e.target.value).toFixed(2);
+    $("strength-out").textContent = e.target.value + "%";
     if (v.readyState >= 2 && !state.running) renderer.draw(v);
   });
 

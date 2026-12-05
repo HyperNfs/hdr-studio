@@ -6,12 +6,14 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -38,14 +40,19 @@ public class MainActivity extends Activity {
 
     private int bg, card, cardHigh, onSurface, onVariant, outline, primary, onPrimary, container;
 
+    // brightness reads as a percentage of the peak: 100% is 1000 nits, the old ceiling
+    private static final int PCT_MIN = 40, PCT_MAX = 400, PCT_DEFAULT = 250;
+
     private int mode = Transcoder.MODE_AUTO;
-    private float strength = 0.6f;
+    private int pct = PCT_DEFAULT;
+    private boolean staleResult;
     private Uri source;
     private String sourceLabel = "Tap to choose a video or photo";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
 
-    private TextView tvSource, tvDirection, tvStrengthValue, tvPct, tvStep, tvResult;
+    private TextView tvSource, tvSourceMeta, tvDirection, tvStrengthValue, tvHint, tvPct, tvStep,
+            tvResult, tvResultLabel;
     private LinearLayout strengthCard, progressCard, resultCard;
     private View convertBtn;
     private MeterView meter;
@@ -120,7 +127,7 @@ public class MainActivity extends Activity {
         root.setPadding(dp(20), top, dp(20), dp(40));
         root.setBackgroundColor(bg);
 
-        TextView kicker = text("ON-DEVICE VIDEO LAB", 12, primary, "sans-serif-medium");
+        TextView kicker = text("ON-DEVICE VIDEO + PHOTO LAB", 12, primary, "sans-serif-medium");
         kicker.setLetterSpacing(0.22f);
         add(root, kicker, 10);
 
@@ -128,15 +135,20 @@ public class MainActivity extends Activity {
         title.setLetterSpacing(-0.01f);
         add(root, title, 6);
 
-        TextView sub = text("SDR \u21c4 HDR10  \u00b7  direction detected from the file  \u00b7  no upload", 13, onVariant, "sans-serif");
+        TextView sub = text("SDR \u21c4 HDR10  \u00b7  photos too  \u00b7  direction detected from the file  \u00b7  no upload",
+                13, onVariant, "sans-serif");
         add(root, sub, 22);
 
         // source
         LinearLayout srcCard = card();
         srcCard.addView(label("SOURCE"));
         tvSource = text(sourceLabel, 17, onSurface, "sans-serif-medium");
-        tvSource.setPadding(0, dp(8), 0, dp(6));
+        tvSource.setPadding(0, dp(8), 0, dp(4));
         srcCard.addView(tvSource);
+        tvSourceMeta = text("", 12, onVariant, "sans-serif");
+        tvSourceMeta.setPadding(0, 0, 0, dp(10));
+        tvSourceMeta.setVisibility(View.GONE);
+        srcCard.addView(tvSourceMeta);
         tvDirection = text("", 12, primary, "sans-serif-medium");
         tvDirection.setPadding(0, 0, 0, dp(16));
         tvDirection.setVisibility(View.GONE);
@@ -153,13 +165,14 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         TextView l = label("BRIGHTNESS");
         row.addView(l, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        tvStrengthValue = text("60%", 13, primary, "sans-serif-medium");
+        tvStrengthValue = text(PCT_DEFAULT + "%", 13, primary, "sans-serif-medium");
         row.addView(tvStrengthValue);
         strengthCard.addView(row);
 
         SeekBar bar = new SeekBar(this);
-        bar.setMax(100);
-        bar.setProgress(Math.round(strength * 100));
+        bar.setMax(PCT_MAX);
+        bar.setMin(PCT_MIN);
+        bar.setProgress(PCT_DEFAULT);
         bar.setSplitTrack(false);
         bar.setProgressTintList(ColorStateList.valueOf(primary));
         bar.setThumbTintList(ColorStateList.valueOf(primary));
@@ -170,8 +183,9 @@ public class MainActivity extends Activity {
         bar.setPadding(dp(4), 0, dp(4), 0);
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
-                strength = p / 100f;
+                pct = p;
                 tvStrengthValue.setText(p + "%");
+                tvHint.setText(hintFor(p));
             }
 
             public void onStartTrackingTouch(SeekBar sb) {
@@ -182,9 +196,8 @@ public class MainActivity extends Activity {
         });
         strengthCard.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
-        TextView hint = text("Sets how bright SDR white sits inside the HDR file, 100 nits to a full 1000. Highlights go 4x above it, up to a 4000-nit peak.",
-                12, onVariant, "sans-serif");
-        strengthCard.addView(hint);
+        tvHint = text(hintFor(PCT_DEFAULT), 12, onVariant, "sans-serif");
+        strengthCard.addView(tvHint);
         strengthCard.setVisibility(View.GONE);
         add(root, strengthCard, 14);
 
@@ -228,7 +241,8 @@ public class MainActivity extends Activity {
         // result
         resultCard = card();
         resultCard.setVisibility(View.GONE);
-        resultCard.addView(label("SAVED TO MOVIES / HDR STUDIO"));
+        tvResultLabel = label("SAVED TO MOVIES / HDR STUDIO");
+        resultCard.addView(tvResultLabel);
         tvResult = text("", 16, onSurface, "sans-serif-medium");
         tvResult.setPadding(0, dp(8), 0, dp(16));
         resultCard.addView(tvResult);
@@ -249,7 +263,7 @@ public class MainActivity extends Activity {
         resultCard.addView(actions);
         add(root, resultCard, 14);
 
-        TextView foot = text("HDR output: HEVC Main10, PQ / BT.2020, ~1000-nit peak, audio copied untouched.\n"
+        TextView foot = text("HDR output: HEVC Main10, PQ / BT.2020, up to a 4000-nit peak, audio copied untouched.\n"
                         + "HDR playback needs an HDR-capable screen; players without HDR show it washed out.",
                 11, outline, "sans-serif");
         foot.setLineSpacing(dp(4), 1f);
@@ -313,7 +327,10 @@ public class MainActivity extends Activity {
         }
         sourceLabel = displayName(source);
         tvSource.setText(sourceLabel);
+        staleResult = true;
+        loadMeta(source);
         detectDirection(source);
+        meter.setFraction(0f);
         resultCard.setVisibility(View.GONE);
         progressCard.setVisibility(View.GONE);
         ((TextView) convertBtn).setText("Convert");
@@ -345,6 +362,69 @@ public class MainActivity extends Activity {
         }, "detect").start();
     }
 
+    private float strength() {
+        return (pct - PCT_MIN) / (float) (PCT_MAX - PCT_MIN);
+    }
+
+    private String hintFor(int p) {
+        int white = Math.round(100 + 900 * (p - PCT_MIN) / (float) (PCT_MAX - PCT_MIN));
+        return "SDR white sits at " + white + " nits, highlights reach " + white * 4
+                + ". 100% is the ceiling older versions had, so this now runs up to 400%.";
+    }
+
+    /** Resolution and length of the picked file, filled in off the main thread. */
+    private void loadMeta(Uri uri) {
+        tvSourceMeta.setVisibility(View.GONE);
+        new Thread(() -> {
+            String text;
+            String type = getContentResolver().getType(uri);
+            boolean image = type != null && type.startsWith("image/");
+            try {
+                if (image) {
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inJustDecodeBounds = true;
+                    try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                        BitmapFactory.decodeStream(in, null, o);
+                    }
+                    text = o.outWidth > 0 ? o.outWidth + " \u00d7 " + o.outHeight + " photo" : "photo";
+                } else {
+                    MediaMetadataRetriever r = new MediaMetadataRetriever();
+                    try {
+                        r.setDataSource(this, uri);
+                        int w = num(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+                        int h = num(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+                        if (num(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)) % 180 == 90) {
+                            int t = w;
+                            w = h;
+                            h = t;
+                        }
+                        int ms = num(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+                        text = w + " \u00d7 " + h + (ms > 0
+                                ? String.format(Locale.US, " \u00b7 %d:%02d", ms / 60000, ms / 1000 % 60) : "");
+                    } finally {
+                        r.release();
+                    }
+                }
+            } catch (Exception e) {
+                return;
+            }
+            final String t = text;
+            ui.post(() -> {
+                if (source == null || !uri.equals(source)) return;
+                tvSourceMeta.setText(t);
+                tvSourceMeta.setVisibility(View.VISIBLE);
+            });
+        }, "meta").start();
+    }
+
+    private static int num(String s) {
+        try {
+            return Integer.parseInt(s);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     private String displayName(Uri uri) {
         try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME},
                 null, null, null)) {
@@ -365,9 +445,10 @@ public class MainActivity extends Activity {
         Intent i = new Intent(this, ConvertService.class);
         i.putExtra(ConvertService.EXTRA_SRC, source);
         i.putExtra(ConvertService.EXTRA_MODE, Transcoder.MODE_AUTO);
-        i.putExtra(ConvertService.EXTRA_STRENGTH, strength);
+        i.putExtra(ConvertService.EXTRA_STRENGTH, strength());
         startForegroundService(i);
 
+        staleResult = false;
         resultCard.setVisibility(View.GONE);
         progressCard.setVisibility(View.VISIBLE);
         tvPct.setText("0%");
@@ -384,7 +465,7 @@ public class MainActivity extends Activity {
             resultCard.setVisibility(View.GONE);
             ((TextView) convertBtn).setText("Converting\u2026");
             poll();
-        } else if (s.output != null) {
+        } else if (s.output != null && !staleResult) {
             progressCard.setVisibility(View.VISIBLE);
             tvPct.setText("100%");
             meter.setFraction(1f);
@@ -426,6 +507,9 @@ public class MainActivity extends Activity {
     }
 
     private void showResult(Uri uri, String name) {
+        String type = getContentResolver().getType(uri);
+        boolean image = type != null && type.startsWith("image/");
+        tvResultLabel.setText(image ? "SAVED TO PICTURES / HDR STUDIO" : "SAVED TO MOVIES / HDR STUDIO");
         tvResult.setText(name == null ? "Saved" : name);
         resultCard.setVisibility(View.VISIBLE);
         resultCard.setTag(uri);
@@ -438,11 +522,15 @@ public class MainActivity extends Activity {
         String mime = getContentResolver().getType(uri);
         if (mime == null) mime = "video/mp4";
         if (share) {
-            Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType(mime);
-            i.putExtra(Intent.EXTRA_STREAM, uri);
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(i, "Share"));
+            try {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType(mime);
+                i.putExtra(Intent.EXTRA_STREAM, uri);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(Intent.createChooser(i, "Share"));
+            } catch (Exception e) {
+                Toast.makeText(this, "No app can share that file", Toast.LENGTH_SHORT).show();
+            }
         } else {
             Intent i = new Intent(Intent.ACTION_VIEW);
             i.setDataAndType(uri, mime);
@@ -506,6 +594,7 @@ public class MainActivity extends Activity {
         v.setOnTouchListener((view, e) -> {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
                     view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(120).start();
                     break;
                 case MotionEvent.ACTION_UP:

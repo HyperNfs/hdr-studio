@@ -42,11 +42,11 @@
 <section class="card" id="look-card">
   <div class="card-label">BRIGHTNESS</div>
   <div class="row">
-    <label for="strength">Strength</label>
-    <output id="strength-out">0.60</output>
+    <label for="strength">Brightness</label>
+    <output id="strength-out">250%</output>
   </div>
-  <input type="range" id="strength" min="0" max="1" step="0.01" value="0.6">
-  <div class="hint">How bright SDR white sits inside the HDR file — 100 nits up to a full 1 000. Highlights go 4x above it, up to a 4 000-nit peak. Too low and the HDR version looks darker than the original; 0.12 is the BT.2408 reference white.</div>
+  <input type="range" id="strength" min="40" max="400" step="5" value="250">
+  <div class="hint">How bright SDR white sits inside the HDR file. 100% is where the app's old slider stopped (a 1 000-nit peak, SDR white at 250 nits); the range now runs to 400%, which is SDR white at 1 000 nits and highlights at a 4 000-nit peak. Too low and the HDR version looks darker than the original.</div>
 </section>
 
 <canvas id="view" hidden></canvas>

@@ -45,6 +45,8 @@ public final class Transcoder {
     private int muxVideoTrack = -1;
     private int muxAudioTrack = -1;
     private boolean muxStarted;
+    private MediaFormat pendingAudio;
+    private long lastVideoPts = -1;
 
     /**
      * Picks the direction from the file's own color metadata. PQ/HLG (or BT.2020 without a
@@ -122,20 +124,15 @@ public final class Transcoder {
             if (videoTrack < 0 || videoFormat == null) throw new IOException("No video track in this file");
 
             muxer = new MediaMuxer(pfd.getFileDescriptor(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            if (audioFormat != null) {
-                try {
-                    muxAudioTrack = muxer.addTrack(audioFormat);
-                } catch (Exception e) {
-                    Log.w(TAG, "audio track not muxable, dropping audio: " + e);
-                    muxAudioTrack = -1;
-                }
-            }
+            // added once the video format is known, so video stays stream 0 like the source
+            pendingAudio = audioFormat;
 
             if (mode == MODE_REMUX) {
                 currentStep = "Copying";
                 copyTracks(ex, videoTrack, audioFormat == null ? -1 : audioTrack, videoFormat, audioFormat);
             } else {
                 transcodeVideo(ex, videoTrack, videoFormat);
+                if (audioFormat != null && muxAudioTrack < 0) Log.w(TAG, "audio dropped");
                 if (audioFormat != null && muxAudioTrack >= 0) {
                     currentStep = "Copying audio";
                     copyAudio(ex, audioTrack, audioFormat);
@@ -175,12 +172,16 @@ public final class Transcoder {
         boolean sideways = rotation == 90 || rotation == 270;
         int outW = sideways ? srcH : srcW;
         int outH = sideways ? srcW : srcH;
-        // keep within 4K and make dims even (codec requirement)
-        float scale = Math.min(1f, Math.min(3840f / outW, 2160f / outH));
+        // keep the long side at 4K (portrait counts the same), then ask the encoder for the rest
+        float scale = Math.min(1f, Math.min(3840f / Math.max(outW, outH), 2160f / Math.min(outW, outH)));
         outW = (Math.round(outW * scale) / 2) * 2;
         outH = (Math.round(outH * scale) / 2) * 2;
 
         boolean hdr = mode == MODE_SDR_TO_HDR;
+        int[] fit = fitSize(hdr ? "video/hevc" : "video/avc", outW, outH);
+        outW = fit[0];
+        outH = fit[1];
+
         EncoderSpec spec = hdr ? hevc10bitSpec(outW, outH, fps) : avc8bitSpec(outW, outH, fps);
 
         currentStep = "Starting encoder";
@@ -298,6 +299,7 @@ public final class Transcoder {
                     MediaFormat actual = encoder.getOutputFormat();
                     App.append(ctx, "actual: " + describe(actual));
                     muxVideoTrack = muxer.addTrack(actual);
+                    addPendingAudio();
                     startMuxer();
                 }
                 continue;
@@ -307,6 +309,8 @@ public final class Transcoder {
             if (buf != null && info.size > 0 && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                 buf.position(info.offset);
                 buf.limit(info.offset + info.size);
+                if (info.presentationTimeUs <= lastVideoPts) info.presentationTimeUs = lastVideoPts + 1;
+                lastVideoPts = info.presentationTimeUs;
                 muxer.writeSampleData(muxVideoTrack, buf, info);
             }
             encoder.releaseOutputBuffer(idx, false);
@@ -372,6 +376,17 @@ public final class Transcoder {
         }
     }
 
+    private void addPendingAudio() {
+        if (pendingAudio == null || muxAudioTrack >= 0) return;
+        try {
+            muxAudioTrack = muxer.addTrack(pendingAudio);
+        } catch (Exception e) {
+            Log.w(TAG, "audio track not muxable, dropping audio: " + e);
+            muxAudioTrack = -1;
+        }
+        pendingAudio = null;
+    }
+
     private void startMuxer() {
         if (muxStarted) return;
         if (muxVideoTrack < 0 && muxAudioTrack < 0 && mode != MODE_REMUX) return;
@@ -432,7 +447,7 @@ public final class Transcoder {
         s.width = w;
         s.height = h;
         s.fps = fps;
-        s.bitrate = bitrateFor(w, h, fps, 0.14); // ~7.5 Mbps at 1080p30
+        s.bitrate = bitrateFor(w, h, fps, 0.14); // ~8.7 Mbps at 1080p30
         s.hdr = true;
         return s;
     }
@@ -446,6 +461,37 @@ public final class Transcoder {
         s.bitrate = bitrateFor(w, h, fps, 0.09);
         s.hdr = false;
         return s;
+    }
+
+    /** Shrinks the frame to what a surface encoder for this mime actually accepts. */
+    private static int[] fitSize(String mime, int w, int h) {
+        int maxW = 0, maxH = 0;
+        boolean fits = false;
+        for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+            if (!info.isEncoder() || info.isAlias()) continue;
+            boolean has = false;
+            for (String t : info.getSupportedTypes()) if (t.equalsIgnoreCase(mime)) has = true;
+            if (!has) continue;
+            try {
+                MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(mime);
+                boolean surface = false;
+                for (int c : caps.colorFormats) {
+                    if (c == MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface) surface = true;
+                }
+                if (!surface) continue;
+                MediaCodecInfo.VideoCapabilities vc = caps.getVideoCapabilities();
+                if (vc.isSizeSupported(w, h)) fits = true;
+                maxW = Math.max(maxW, vc.getSupportedWidths().getUpper());
+                maxH = Math.max(maxH, vc.getSupportedHeights().getUpper());
+            } catch (Exception ignored) {
+            }
+        }
+        if (fits || maxW < 2 || maxH < 2) return new int[]{w, h};
+        double k = Math.min(1.0, Math.min((double) maxW / w, (double) maxH / h));
+        int nw = Math.max(2, (int) (Math.round(w * k) / 2) * 2);
+        int nh = Math.max(2, (int) (Math.round(h * k) / 2) * 2);
+        Log.w(TAG, "encoder caps " + maxW + "x" + maxH + ", encoding at " + nw + "x" + nh);
+        return new int[]{nw, nh};
     }
 
     private static int bitrateFor(int w, int h, int fps, double factor) {

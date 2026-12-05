@@ -33,7 +33,7 @@ Pick a video or a photo. HDR Studio reads the color metadata, decides the direct
 
 - **Direction is automatic** — `KEY_COLOR_TRANSFER` of ST.2084 or HLG, or unlabelled BT.2020, means the file is already HDR and gets rolled back to SDR. Everything else goes the other way.
 - **GPU tone mapping** — every frame goes decoder → `SurfaceTexture` → GLSL → encoder input surface. Nothing touches a CPU pixel buffer.
-- **Brightness** — the slider sets where SDR white sits inside the HDR file, from 100 nits up to a full 1000, with highlights 4x above it (a 4000-nit peak at the top of the range). BT.2408 puts the reference white at 203. Too low a value is exactly why a converted clip can look darker than the original.
+- **Brightness reads as a percentage of the peak** — 100 % is a 1000-nit peak (SDR white at 250 nits), which is where the slider used to stop; it now runs to 400 %, i.e. SDR white at 1000 nits and highlights at a 4000-nit peak. Highlights always sit 4× above white. BT.2408 puts the reference white at 203 nits, which is about 81 %. Too low a value is exactly why a converted clip can look darker than the original.
 - **Photos too** — the picker takes stills as well as video. A photo goes through the same shader and comes out as a 10-bit PQ HEIF from the device image encoder (`image/vnd.android.heic`); if that encoder refuses a surface, the pixels are converted on the CPU and written as a 16-bit PNG carrying a `cICP` chunk that says BT.2020 + PQ. Photos are saved to `Pictures/HDR Studio`.
 - **Audio is never re-encoded** — the AAC track is copied sample for sample, so it sounds exactly like the original.
 - **Survives backgrounding** — conversion runs in a foreground service with a live progress notification.
@@ -70,9 +70,16 @@ BT.709 inverse OETF → linear → BT.709→BT.2020 matrix
   → nits = linear·white·boost     → PQ OETF → 8-bit dithered code
 ```
 
-The slider is the reference white, so pushing it up brightens everything: at 60 % the
-white point sits at 640 nits with a 2560-nit peak, and at the top of the range it is
-1000 nits with a 4000-nit peak. Nothing clips, because the headroom moves with it.
+The slider is a percentage of the peak, and the peak is 10 nits per percent:
+
+| slider | SDR white | highlight peak |
+| --- | --- | --- |
+| 40 % | 100 nits | 400 nits |
+| 100 % | 250 nits | 1 000 nits |
+| 250 % (default) | 625 nits | 2 500 nits |
+| 400 % | 1 000 nits | 4 000 nits |
+
+Nothing clips, because the headroom moves with the white point.
 
 **HDR → SDR**
 
@@ -89,9 +96,9 @@ The constants are checked against reference values in `tools/CheckMath.java` (`j
 | PQ(1000 nits) | 0.75183 |
 | PQ⁻¹(0.7518) | 999.75 nits |
 | BT.709 OETF round trip | exact |
-| SDR white @ strength 1.0 | 4000.0 nits (1000 white × 4) |
-| 18 % grey @ strength 1.0 | 183 nits (0.18× white) |
-| strength that lands white on 203 nits | 0.114 |
+| SDR white @ 400 % | 4000.0 nits (1000 white × 4) |
+| 18 % grey @ 400 % | 183.1 nits |
+| slider position for a 203-nit white | 81 % (0.114 strength) |
 | 1000-nit white → SDR linear | 0.9846 (no clip) |
 | BT.2020 white → BT.709 | 1.000 / 1.000 / 1.000 |
 
@@ -155,7 +162,7 @@ tools/
 
 ## Known limits
 
-- Output has no HDR10 static metadata (mastering display), so players assume a 1000-nit peak — which is exactly what the curve targets.
+- Output has no HDR10 static metadata (mastering display), so players fall back to their default peak (often 1000 nits) and can roll a 4000-nit peak down a little; the signal itself is correct.
 - HLG sources take the PQ path for the SDR direction, so HLG→SDR is approximate.
 - Files with no color metadata at all are assumed SDR.
 - 8-bit fallback devices get PQ in 8 bits: real HDR tagging, visible banding.

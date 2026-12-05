@@ -48,8 +48,14 @@ public class CheckMath {
         y = 0.18;
         boost = 1.0 + 3.0 * Math.pow(y, 3);
         near("18% grey -> nits", white * 0.18 * boost, 183.1, 0.5);
-        // the BT.2408 reference white lands at the bottom of the slider
+        // the BT.2408 reference white lands at 81% of the slider
         near("strength for 203 nits", 100.0 + 900.0 * 0.1144, 203, 0.5);
+
+        // slider percent -> peak nits: 100% is the old 1000-nit ceiling, 400% is 4000
+        for (int[] c : new int[][]{{40, 400}, {100, 1000}, {250, 2500}, {400, 4000}}) {
+            double st = (c[0] - 40) / 360.0;
+            near("peak nits at " + c[0] + "%", (100.0 + 900.0 * st) * 4, c[1], 1e-6);
+        }
 
         // HDR->SDR: 1000 nit white must land below clipping
         double x = 1000 / 203.0;
