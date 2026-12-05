@@ -40,15 +40,16 @@ public class CheckMath {
         near("709 round trip 0.5", oetf709(invOetf709(0.5)), 0.5, 1e-3);
         near("709 white", invOetf709(1.0), 1.0, 1e-3);
 
-        // inverse tone map: SDR white (100 nits) at strength 1 -> 1000 nits peak
+        // inverse tone map: white slides 100..1000 nits, highlights always 4x above it
         double strength = 1.0, y = 1.0;
-        double headroom = 1.0 + 9.0 * strength;
-        double boost = 1.0 + (headroom - 1.0) * Math.pow(y, 3);
-        near("SDR white -> nits", 100 * boost, 1000, 1e-6);
-        // mid grey is untouched so the picture does not wash out
+        double white = 100.0 + 900.0 * strength;
+        double boost = 1.0 + 3.0 * Math.pow(y, 3);
+        near("SDR white -> nits", white * boost, 4000, 1e-6);
         y = 0.18;
-        boost = 1.0 + (headroom - 1.0) * Math.pow(y, 3);
-        near("18% grey headroom", boost, 1.05, 0.01);
+        boost = 1.0 + 3.0 * Math.pow(y, 3);
+        near("18% grey -> nits", white * 0.18 * boost, 183.1, 0.5);
+        // the BT.2408 reference white lands at the bottom of the slider
+        near("strength for 203 nits", 100.0 + 900.0 * 0.1144, 203, 0.5);
 
         // HDR->SDR: 1000 nit white must land below clipping
         double x = 1000 / 203.0;

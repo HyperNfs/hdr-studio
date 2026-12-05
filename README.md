@@ -4,15 +4,17 @@
 
 # HDR Studio
 
-**Turn SDR video into HDR10 — or roll HDR back down to SDR — entirely on your phone.**
+**Turn SDR video and photos into HDR10 — or roll HDR back down to SDR — entirely on your phone.**
+
+**[Download the APK](https://github.com/HyperNfs/hdr-studio/releases/latest)** · **[Use it in the browser](https://hypernfs.github.io/hdr-studio/)** — same shader, nothing to install
 
 [![Release](https://img.shields.io/github/v/release/HyperNfs/hdr-studio?style=flat-square&color=d2bcff)](https://github.com/HyperNfs/hdr-studio/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/HyperNfs/hdr-studio/total?style=flat-square&color=8fd6a8)](https://github.com/HyperNfs/hdr-studio/releases)
 ![Platform](https://img.shields.io/badge/Android-10%2B%20%C2%B7%20arm64-d2bcff?style=flat-square)
-![Size](https://img.shields.io/badge/APK-81%20KB-8fd6a8?style=flat-square)
+![Size](https://img.shields.io/badge/APK-85%20KB-8fd6a8?style=flat-square)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-ffb4ab?style=flat-square)
 
-No ffmpeg. No server. No upload. One 81 KB APK, hardware codecs, GPU shaders.
+No ffmpeg. No server. No upload. One 85 KB APK, hardware codecs, GPU shaders.
 
 </div>
 
@@ -20,12 +22,14 @@ No ffmpeg. No server. No upload. One 81 KB APK, hardware codecs, GPU shaders.
 
 ## What it does
 
-Pick a video. HDR Studio reads the color metadata, decides the direction itself, and converts it in the background while you do something else.
+Pick a video or a photo. HDR Studio reads the color metadata, decides the direction itself, and converts it in the background while you do something else.
 
 | Source | Output |
 | --- | --- |
-| SDR · BT.709 · 8-bit | HDR10 · HEVC **Main10** · BT.2020 · **PQ / ST.2084** |
-| HDR10 · PQ check → roll off | SDR · H.264 · BT.709 · filmic tone map |
+| SDR video · BT.709 · 8-bit | HDR10 · HEVC **Main10** · BT.2020 · **PQ / ST.2084** |
+| HDR10 video · PQ check → roll off | SDR · H.264 · BT.709 · filmic tone map |
+| SDR photo (JPEG, PNG, WebP, HEIC) | **10-bit PQ HEIF** · BT.2020 · `Pictures/HDR Studio` |
+| same, if the phone's HEIF encoder refuses a surface | 16-bit **PNG + `cICP`** · BT.2020 + PQ |
 
 - **Direction is automatic** — `KEY_COLOR_TRANSFER` of ST.2084 or HLG, or unlabelled BT.2020, means the file is already HDR and gets rolled back to SDR. Everything else goes the other way.
 - **GPU tone mapping** — every frame goes decoder → `SurfaceTexture` → GLSL → encoder input surface. Nothing touches a CPU pixel buffer.
@@ -37,11 +41,13 @@ Pick a video. HDR Studio reads the color metadata, decides the direction itself,
 
 ## Install
 
-Grab `HDRStudio.apk` from [Releases](https://github.com/HyperNfs/hdr-studio/releases/latest) and open it. Android 10 (API 29) or newer, arm64. Output lands in `Movies/HDR Studio/`.
+Grab `HDRStudio.apk` from [Releases](https://github.com/HyperNfs/hdr-studio/releases/latest) — currently **v1.2** — and open it. Android 10 (API 29) or newer, arm64. Video output lands in `Movies/HDR Studio/`, photos in `Pictures/HDR Studio/`, and one diagnostic line per run in `Download/HDR Studio/hdrstudio-last.txt`.
 
 ## Use it in the browser
 
-**<https://hypernfs.github.io/hdr-studio/>** — the same shader, running on GitHub Pages, nothing to install and nothing uploaded. It drives WebCodecs + HEVC Main10 and muxes a PQ/BT.2020 MP4 when the browser exposes a 10-bit encoder; otherwise it falls back to a tone-mapped SDR export through `MediaRecorder`. Both directions, live preview, strength slider, source code in [`docs/`](docs/).
+**<https://hypernfs.github.io/hdr-studio/>** — the same shader, running on GitHub Pages, nothing to install and nothing uploaded. It drives WebCodecs + HEVC Main10 and muxes a PQ/BT.2020 MP4 when the browser exposes a 10-bit encoder; otherwise it falls back to a tone-mapped SDR export through `MediaRecorder`. Both directions, live preview, brightness slider, source code in [`docs/`](docs/).
+
+Video only: browsers cannot encode HEIF or HDR AVIF, so the photo path stays in the app.
 
 ## The signal chain
 
@@ -59,9 +65,14 @@ flowchart LR
 
 ```
 BT.709 inverse OETF → linear → BT.709→BT.2020 matrix
-  → headroom = 1 + 9·strength, boost = 1 + (headroom−1)·Y³
-  → nits = linear·100·boost → PQ OETF → 8-bit dithered code
+  → white = 100 + 900·strength   (100 … 1000 nits)
+  → boost = 1 + 3·Y³              (4x highlight headroom)
+  → nits = linear·white·boost     → PQ OETF → 8-bit dithered code
 ```
+
+The slider is the reference white, so pushing it up brightens everything: at 60 % the
+white point sits at 640 nits with a 2560-nit peak, and at the top of the range it is
+1000 nits with a 4000-nit peak. Nothing clips, because the headroom moves with it.
 
 **HDR → SDR**
 
@@ -78,8 +89,9 @@ The constants are checked against reference values in `tools/CheckMath.java` (`j
 | PQ(1000 nits) | 0.75183 |
 | PQ⁻¹(0.7518) | 999.75 nits |
 | BT.709 OETF round trip | exact |
-| SDR white @ strength 1.0 | 1000.0 nits |
-| 18 % grey @ strength 1.0 | 1.05× (stays put) |
+| SDR white @ strength 1.0 | 4000.0 nits (1000 white × 4) |
+| 18 % grey @ strength 1.0 | 183 nits (0.18× white) |
+| strength that lands white on 203 nits | 0.114 |
 | 1000-nit white → SDR linear | 0.9846 (no clip) |
 | BT.2020 white → BT.709 | 1.000 / 1.000 / 1.000 |
 
@@ -133,7 +145,8 @@ src/com/termux/hdrstudio/
   MainActivity.java   Material 3 UI, file picker, progress polling
   ConvertService.java foreground service, MediaStore output, notifications
   Transcoder.java     extractor → codec → muxer, mode auto-detect, encoder ladder
-  GlRenderer.java     EGL, GLSL tone mapping, rotation, dither
+  GlRenderer.java     EGL, GLSL tone mapping, rotation, dither, bitmap (photo) input
+  PhotoConverter.java stills → HEIF encoder, 16-bit PNG + cICP fallback
   App.java            crash + diagnostic reporter
 tools/
   CheckMath.java      assert-based PQ / OETF / matrix verification
@@ -147,6 +160,11 @@ tools/
 - Files with no color metadata at all are assumed SDR.
 - 8-bit fallback devices get PQ in 8 bits: real HDR tagging, visible banding.
 - Subtitle and chapter tracks are not copied.
+- Photos are capped at 4096 px on the long side and only go SDR → HDR.
+- A photo only comes out as HEIF if the phone's `image/vnd.android.heic` encoder accepts
+  a surface. Otherwise you get the 16-bit PNG, which is a correct HDR signal but most
+  viewers still ignore `cICP` and show it washed out — the diagnostic file says which
+  way it went.
 
 ## License
 
