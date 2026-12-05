@@ -14,7 +14,7 @@
 ![Size](https://img.shields.io/badge/APK-85%20KB-8fd6a8?style=flat-square)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-ffb4ab?style=flat-square)
 
-No ffmpeg. No server. No upload. One 85 KB APK, hardware codecs, GPU shaders.
+No ffmpeg. No server. No upload. One 89 KB APK, hardware codecs, GPU shaders.
 
 </div>
 
@@ -41,7 +41,7 @@ Pick a video or a photo. HDR Studio reads the color metadata, decides the direct
 
 ## Install
 
-Grab `HDRStudio.apk` from [Releases](https://github.com/HyperNfs/hdr-studio/releases/latest) — currently **v1.2** — and open it. Android 10 (API 29) or newer, arm64. Video output lands in `Movies/HDR Studio/`, photos in `Pictures/HDR Studio/`, and one diagnostic line per run in `Download/HDR Studio/hdrstudio-last.txt`.
+Grab `HDRStudio.apk` from [Releases](https://github.com/HyperNfs/hdr-studio/releases/latest) — currently **v1.3** — and open it. Android 10 (API 29) or newer, arm64. Video output lands in `Movies/HDR Studio/`, photos in `Pictures/HDR Studio/`, and one diagnostic line per run in `Download/HDR Studio/hdrstudio-last.txt`.
 
 ## Use it in the browser
 
