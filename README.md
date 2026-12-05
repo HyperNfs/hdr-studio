@@ -1,0 +1,148 @@
+<div align="center">
+
+<img src="docs/banner.png" alt="HDR Studio" width="100%">
+
+# HDR Studio
+
+**Turn SDR video into HDR10 — or roll HDR back down to SDR — entirely on your phone.**
+
+[![Release](https://img.shields.io/github/v/release/HyperNfs/hdr-studio?style=flat-square&color=d2bcff)](https://github.com/HyperNfs/hdr-studio/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/HyperNfs/hdr-studio/total?style=flat-square&color=8fd6a8)](https://github.com/HyperNfs/hdr-studio/releases)
+![Platform](https://img.shields.io/badge/Android-10%2B%20%C2%B7%20arm64-d2bcff?style=flat-square)
+![Size](https://img.shields.io/badge/APK-81%20KB-8fd6a8?style=flat-square)
+![Dependencies](https://img.shields.io/badge/dependencies-none-ffb4ab?style=flat-square)
+
+No ffmpeg. No server. No upload. One 81 KB APK, hardware codecs, GPU shaders.
+
+</div>
+
+---
+
+## What it does
+
+Pick a video. HDR Studio reads the color metadata, decides the direction itself, and converts it in the background while you do something else.
+
+| Source | Output |
+| --- | --- |
+| SDR · BT.709 · 8-bit | HDR10 · HEVC **Main10** · BT.2020 · **PQ / ST.2084** |
+| HDR10 · PQ check → roll off | SDR · H.264 · BT.709 · filmic tone map |
+
+- **Direction is automatic** — `KEY_COLOR_TRANSFER` of ST.2084 or HLG, or unlabelled BT.2020, means the file is already HDR and gets rolled back to SDR. Everything else goes the other way.
+- **GPU tone mapping** — every frame goes decoder → `SurfaceTexture` → GLSL → encoder input surface. Nothing touches a CPU pixel buffer.
+- **Highlight boost** — a slider controls how hard SDR highlights are pushed above 100 nits, up to a 1000-nit peak. 18 % grey stays where it is, so faces do not turn into plastic.
+- **Audio is never re-encoded** — the AAC track is copied sample for sample, so it sounds exactly like the original.
+- **Survives backgrounding** — conversion runs in a foreground service with a live progress notification.
+- **Material 3 Expressive, hand-drawn** — dynamic system colors on Android 12+, oversized type, rounded containers, spring-press feedback. Zero libraries; it is all framework views.
+
+## Install
+
+Grab `HDRStudio.apk` from [Releases](https://github.com/HyperNfs/hdr-studio/releases/latest) and open it. Android 10 (API 29) or newer, arm64. Output lands in `Movies/HDR Studio/`.
+
+## The signal chain
+
+```mermaid
+flowchart LR
+    A[MediaExtractor] --> B[MediaCodec decoder]
+    B -->|SurfaceTexture| C[GLSL<br/>tone map + matrix]
+    C -->|EGL window surface| D[MediaCodec encoder<br/>HEVC Main10 / AVC]
+    B -. audio track .-> E[MediaMuxer]
+    D --> E
+    E --> F[(MP4 · Movies/HDR Studio)]
+```
+
+**SDR → HDR**
+
+```
+BT.709 inverse OETF → linear → BT.709→BT.2020 matrix
+  → headroom = 1 + 9·strength, boost = 1 + (headroom−1)·Y³
+  → nits = linear·100·boost → PQ OETF → 8-bit dithered code
+```
+
+**HDR → SDR**
+
+```
+PQ EOTF → nits → BT.2020→BT.709 matrix → ÷ 203
+  → ACES-style curve (x(2.51x+0.03))/(x(2.43x+0.59)+0.14) → BT.709 OETF
+```
+
+The constants are checked against reference values in `tools/CheckMath.java` (`java tools/CheckMath.java`):
+
+| Check | Value |
+| --- | --- |
+| PQ(100 nits) | 0.50808 |
+| PQ(1000 nits) | 0.75183 |
+| PQ⁻¹(0.7518) | 999.75 nits |
+| BT.709 OETF round trip | exact |
+| SDR white @ strength 1.0 | 1000.0 nits |
+| 18 % grey @ strength 1.0 | 1.05× (stays put) |
+| 1000-nit white → SDR linear | 0.9846 (no clip) |
+| BT.2020 white → BT.709 | 1.000 / 1.000 / 1.000 |
+
+## Rotation, without stretching
+
+Phone footage is usually `1920x1080` in the bitstream with a display matrix of 90°/270°. Sizing the output portrait is easy; drawing into it is where converters go wrong. Rotating the *quad* in clip space is not a rotation once the viewport is non-square — it shears and stretches the picture.
+
+HDR Studio rotates the *sampled coordinates* instead, composed into the `SurfaceTexture` transform, so a `1080x1920` viewport maps 1:1 onto the rotated frame:
+
+| Transform | Mean abs error vs. correct upright frame |
+| --- | --- |
+| **uv rotate +90 (this app)** | **2.09** |
+| uv rotate −90 | 61.49 |
+| no rotation | 94.91 |
+| geometry rotation in clip space | 83.40 |
+
+`KEY_ROTATION` is also stripped from the format given to the decoder, because some MediaTek decoders rotate in surface mode on their own and would otherwise double up with the shader.
+
+## Codec fallbacks
+
+Not every SoC can encode 10-bit HEVC. The encoder ladder tries, in order:
+
+1. Main10 + `bit-depth=10` + BT.2020 + PQ
+2. Main10 without the bit-depth key
+3. Main10 profile only
+4. 8-bit HEVC tagged BT.2020 / ST.2084 — plays as HDR, will band in gradients
+
+HDR→SDR uses H.264 High, falling back to 8-bit HEVC if the device has no hardware AVC encoder. Each run writes one diagnostic line to `Download/HDR Studio/hdrstudio-last.txt` (`source WxH rot=… -> output …, encoder=…`), and crashes are captured to `hdrstudio-crash.txt` in the same folder.
+
+## Build from source
+
+No Gradle, no Android Studio — just the SDK command-line tools. This is built entirely from Termux on a phone.
+
+```bash
+# 1. platform stub jar (26 MB, not committed)
+mkdir -p libs/android-34
+curl -LO https://dl.google.com/android/repository/platform-34_r03.zip
+unzip -p platform-34_r03.zip android-14/android.jar > libs/android-34/android.jar
+
+# 2. tools on PATH: javac 11+, d8, aapt2, apksigner, python3
+# 3. build
+./build.sh          # -> HDRStudio.apk
+```
+
+`build.sh` runs `MakeIcon` (Java2D launcher icon) → `javac --release 8` → `d8` → `aapt2 compile/link` → zip in `classes.dex` → `apksigner`. It generates a self-signed keystore on first run; replace `debug.keystore` with your own for real distribution.
+
+## Layout
+
+```
+src/com/termux/hdrstudio/
+  MainActivity.java   Material 3 UI, file picker, progress polling
+  ConvertService.java foreground service, MediaStore output, notifications
+  Transcoder.java     extractor → codec → muxer, mode auto-detect, encoder ladder
+  GlRenderer.java     EGL, GLSL tone mapping, rotation, dither
+  App.java            crash + diagnostic reporter
+tools/
+  CheckMath.java      assert-based PQ / OETF / matrix verification
+  MakeIcon.java       generates every launcher density
+```
+
+## Known limits
+
+- Output has no HDR10 static metadata (mastering display), so players assume a 1000-nit peak — which is exactly what the curve targets.
+- HLG sources take the PQ path for the SDR direction, so HLG→SDR is approximate.
+- Files with no color metadata at all are assumed SDR.
+- 8-bit fallback devices get PQ in 8 bits: real HDR tagging, visible banding.
+- Subtitle and chapter tracks are not copied.
+
+## License
+
+MIT

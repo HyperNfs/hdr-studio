@@ -1,0 +1,16 @@
+# build output
+build/
+gen/
+*.apk
+*.apk.idsig
+
+# the platform stub jar is 26 MB: fetch it, don't commit it
+libs/
+
+# signing
+*.keystore
+*.jks
+
+# samples / scratch
+*.mp4
+*.log
