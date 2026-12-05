@@ -38,6 +38,10 @@ Pick a video. HDR Studio reads the color metadata, decides the direction itself,
 
 Grab `HDRStudio.apk` from [Releases](https://github.com/HyperNfs/hdr-studio/releases/latest) and open it. Android 10 (API 29) or newer, arm64. Output lands in `Movies/HDR Studio/`.
 
+## Use it in the browser
+
+**<https://hypernfs.github.io/hdr-studio/>** — the same shader, running on GitHub Pages, nothing to install and nothing uploaded. It drives WebCodecs + HEVC Main10 and muxes a PQ/BT.2020 MP4 when the browser exposes a 10-bit encoder; otherwise it falls back to a tone-mapped SDR export through `MediaRecorder`. Both directions, live preview, strength slider, source code in [`docs/`](docs/).
+
 ## The signal chain
 
 ```mermaid

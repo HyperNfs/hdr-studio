@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HDR Studio Web — video to HDR10 in your browser</title>
+<meta name="description" content="Convert SDR video to PQ HDR10 or HDR down to SDR, right in the browser. Nothing is uploaded.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0f0d13">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <div class="kicker">ON-DEVICE VIDEO LAB</div>
+  <h1>Video to HDR</h1>
+  <p class="lede">Tone map any clip to HDR10 (PQ / BT.2020) or bring HDR back down to SDR. Your file never leaves the phone.</p>
+  <div class="chips">
+    <span class="chip ok">No upload</span>
+    <span class="chip" id="chip-codecs">WebCodecs · checking…</span>
+    <span class="chip" id="chip-hdr">HDR10 encode · checking…</span>
+  </div>
+</header>
+
+<section class="card">
+  <div class="card-label">SOURCE</div>
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept="video/*">
+    <strong id="drop-title">Choose a video</strong>
+    <span>or drop it here · MP4, MOV, WebM, MKV</span>
+  </label>
+  <div class="meta" id="meta">Nothing loaded yet.</div>
+</section>
+
+<div class="segmented" role="group" aria-label="Conversion direction">
+  <button id="mode-sdr" aria-pressed="true">SDR → HDR10</button>
+  <button id="mode-hdr" aria-pressed="false">HDR → SDR</button>
+</div>
+
+<section class="card" id="look-card">
+  <div class="card-label">HIGHLIGHT BOOST</div>
+  <div class="row">
+    <label for="strength">Strength</label>
+    <output id="strength-out">0.45</output>
+  </div>
+  <input type="range" id="strength" min="0" max="1" step="0.01" value="0.45">
+  <div class="hint">Pushes SDR white up to 1 000 nits and lifts mid-tones with a cubic mask. 0 matches the source, 1 is full PQ headroom.</div>
+</section>
+
+<canvas id="view" hidden></canvas>
+
+<section class="card">
+  <div class="card-label">EXPORT</div>
+  <select id="scale">
+    <option value="1">Full resolution</option>
+    <option value="0.75" selected>75% (faster)</option>
+    <option value="0.5">50% (fastest)</option>
+  </select>
+  <select id="quality">
+    <option value="0.14" selected>High quality</option>
+    <option value="0.09">Balanced</option>
+    <option value="0.06">Small file</option>
+  </select>
+  <button class="primary" id="go" disabled>Convert</button>
+  <div class="hint" id="export-hint">Load a clip to begin.</div>
+</section>
+
+<section class="card" id="progress-card" hidden>
+  <div class="card-label">RENDERING</div>
+  <div class="big-num" id="pct">0%</div>
+  <div class="progress-track"><div class="progress-fill" id="bar"></div></div>
+  <div class="hint" id="progress-note">Playing the clip through the shader in real time.</div>
+  <button class="primary" id="cancel">Cancel</button>
+</section>
+
+<section class="card" id="result-card" hidden>
+  <div class="card-label">DONE</div>
+  <div class="meta" id="result-meta" style="margin-top:0"></div>
+  <div class="actions">
+    <a class="link-btn" id="download" download>Download</a>
+    <a class="link-btn" id="share" hidden>Share</a>
+  </div>
+</section>
+
+<footer>
+  <strong>Real HDR10 files still need the app.</strong> Browsers can only tag PQ/BT.2020 reliably when a hardware HEVC Main10 encoder is exposed through WebCodecs — when it isn't, this page exports a tone-mapped SDR clip instead. The Android build writes properly signalled HDR10 (HEVC Main10, PQ, BT.2020) with the same shader: <a href="https://github.com/HyperNfs/hdr-studio/releases">download the APK</a>.
+</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
