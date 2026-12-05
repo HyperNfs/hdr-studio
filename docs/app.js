@@ -370,6 +370,19 @@ async function exportHDR() {
   finish(blob, "HDR10 · HEVC Main10 · PQ · BT.2020");
 }
 
+// Element audio routed into a stream (silent locally) so the export keeps sound.
+let audioGraph = null;
+function ensureAudio(v) {
+  if (audioGraph !== null) return audioGraph;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const dest = ctx.createMediaStreamDestination();
+    ctx.createMediaElementSource(v).connect(dest);
+    audioGraph = { ctx, dest };
+  } catch { audioGraph = false; }
+  return audioGraph || null;
+}
+
 // Path 2 — MediaRecorder: canvas + element audio -> SDR MP4/WebM with sound.
 async function exportSDR() {
   const v = state.video;
@@ -377,15 +390,13 @@ async function exportSDR() {
   const canvas = $("view");
   const stream = canvas.captureStream(30);
 
-  let audioCtx = null;
-  try {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const source = audioCtx.createMediaElementSource(v);   // also silences local playback
-    const dest = audioCtx.createMediaStreamDestination();
-    source.connect(dest);
-    const track = dest.stream.getAudioTracks()[0];
+  // Built once per page: a second createMediaElementSource on the same element throws.
+  const audio = ensureAudio(v);
+  if (audio) {
+    if (audio.ctx.state === "suspended") await audio.ctx.resume();
+    const track = audio.dest.stream.getAudioTracks()[0];
     if (track) stream.addTrack(track);
-  } catch { audioCtx = null; }
+  }
 
   const rec = new MediaRecorder(stream, {
     mimeType: state.mime,
@@ -407,7 +418,6 @@ async function exportSDR() {
   await playAndPump(v, pump);
   rec.stop();
   await stopped;
-  if (audioCtx) audioCtx.close();
 
   if (state.cancelled) throw new Error("cancelled");
 
