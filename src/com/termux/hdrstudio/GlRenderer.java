@@ -32,7 +32,7 @@ final class GlRenderer {
     private Surface inputSurface;
 
     private int program;
-    private int uTexMatrix, uMode, uStrength, uTex, aPos;
+    private int uTexMatrix, uMode, uStrength, uHlg, uTex, aPos;
     private FloatBuffer quad;
     private int texId;
     private int texW, texH;
@@ -60,6 +60,7 @@ final class GlRenderer {
             + "uniform samplerExternalOES uTex;\n"
             + "uniform float uMode;\n"       // 0 = SDR->HDR, 1 = HDR->SDR
             + "uniform float uStrength;\n"
+            + "uniform float uHlg;\n"       // 1 = source is HLG, 0 = PQ
             + "varying vec2 vTex;\n"
             + "float pqOetf(float nits) {\n"
             + "  float y = clamp(nits / 10000.0, 0.0, 1.0);\n"
@@ -71,6 +72,12 @@ final class GlRenderer {
             + "  float num = max(p - 0.8359375, 0.0);\n"
             + "  float den = 18.8515625 - 18.6875 * p;\n"
             + "  return 10000.0 * pow(num / max(den, 1e-6), 1.0 / 0.1593017578125);\n"
+            + "}\n"
+            + "vec3 hlgEotf(vec3 e) {\n"
+            + "  vec3 y = mix(e * e / 3.0, (exp((e - 0.55991073) / 0.17883277) + 0.28466892) / 12.0,\n"
+            + "                step(0.5, e));\n"
+            + "  float ys = max(dot(y, vec3(0.2627, 0.6780, 0.0593)), 1e-5);\n"
+            + "  return 1000.0 * y * pow(ys, 0.2);\n" // BT.2100 OOTF, system gamma 1.2
             + "}\n"
             + "vec3 invOetf709(vec3 c) {\n"
             + "  return mix(c / 4.5, pow((c + 0.099) / 1.099, vec3(1.0 / 0.45)), step(0.081, c));\n"
@@ -99,7 +106,9 @@ final class GlRenderer {
             + "    float d = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);\n"
             + "    gl_FragColor = vec4(code + (d - 0.5) / 255.0, 1.0);\n"
             + "  } else {\n"
-            + "    vec3 nits2020 = vec3(pqEotf(s.r), pqEotf(s.g), pqEotf(s.b));\n"
+            + "    vec3 nits2020 = uHlg > 0.5\n"
+            + "        ? hlgEotf(clamp(s, 0.0, 1.0))\n"
+            + "        : vec3(pqEotf(s.r), pqEotf(s.g), pqEotf(s.b));\n"
             + "    vec3 lin = vec3(\n"
             + "      dot(nits2020, vec3(1.6605, -0.5876, -0.0728)),\n"
             + "      dot(nits2020, vec3(-0.1246, 1.1329, -0.0083)),\n"
@@ -111,17 +120,19 @@ final class GlRenderer {
             + "}\n";
 
     /** Builds the EGL chain. rotation is clockwise degrees (0/90/180/270). */
-    void init(Surface encoderSurface, int srcW, int srcH, int rotation, int mode, float strength) {
-        init(encoderSurface, null, srcW, srcH, rotation, mode, strength);
+    void init(Surface encoderSurface, int srcW, int srcH, int rotation, int mode, float strength,
+              boolean hlg) {
+        init(encoderSurface, null, srcW, srcH, rotation, mode, strength, hlg);
     }
 
     /** Same chain, but the source is one still bitmap instead of a video stream. */
     void initPhoto(Surface encoderSurface, android.graphics.Bitmap bmp, float strength) {
-        init(encoderSurface, bmp, bmp.getWidth(), bmp.getHeight(), 0, Transcoder.MODE_SDR_TO_HDR, strength);
+        init(encoderSurface, bmp, bmp.getWidth(), bmp.getHeight(), 0, Transcoder.MODE_SDR_TO_HDR,
+                strength, false);
     }
 
     private void init(Surface encoderSurface, android.graphics.Bitmap bmp, int srcW, int srcH,
-                      int rotation, int mode, float strength) {
+                      int rotation, int mode, float strength, boolean hlg) {
         texW = srcW;
         texH = srcH;
 
@@ -160,6 +171,7 @@ final class GlRenderer {
         uTexMatrix = GLES20.glGetUniformLocation(program, "uTexMatrix");
         uMode = GLES20.glGetUniformLocation(program, "uMode");
         uStrength = GLES20.glGetUniformLocation(program, "uStrength");
+        uHlg = GLES20.glGetUniformLocation(program, "uHlg");
         uTex = GLES20.glGetUniformLocation(program, "uTex");
         aPos = GLES20.glGetAttribLocation(program, "aPos");
         quad = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -209,6 +221,7 @@ final class GlRenderer {
         GLES20.glUseProgram(program);
         GLES20.glUniform1f(uMode, mode == Transcoder.MODE_HDR_TO_SDR ? 1f : 0f);
         GLES20.glUniform1f(uStrength, Math.max(0f, Math.min(1f, strength)));
+        GLES20.glUniform1f(uHlg, hlg && mode == Transcoder.MODE_HDR_TO_SDR ? 1f : 0f);
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
     }
 

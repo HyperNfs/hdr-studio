@@ -40,6 +40,7 @@ public final class Transcoder {
 
     private volatile boolean cancelled;
     private volatile String currentStep = "Preparing";
+    private volatile String note = "";
 
     private MediaMuxer muxer;
     private int muxVideoTrack = -1;
@@ -95,6 +96,11 @@ public final class Transcoder {
 
     public String step() {
         return currentStep;
+    }
+
+    /** What the encoder actually did, e.g. "8-bit fallback; encoders=...". */
+    public String note() {
+        return note;
     }
 
     private void checkCancel() throws IOException {
@@ -177,6 +183,10 @@ public final class Transcoder {
         outW = (Math.round(outW * scale) / 2) * 2;
         outH = (Math.round(outH * scale) / 2) * 2;
 
+        // HLG never arrives as PQ, so the HDR->SDR shader needs to know which one to decode
+        int transfer = format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)
+                ? format.getInteger(MediaFormat.KEY_COLOR_TRANSFER) : -1;
+        boolean hlg = transfer == 7;
         boolean hdr = mode == MODE_SDR_TO_HDR;
         int[] fit = fitSize(hdr ? "video/hevc" : "video/avc", outW, outH);
         outW = fit[0];
@@ -186,6 +196,7 @@ public final class Transcoder {
 
         currentStep = "Starting encoder";
         MediaCodec encoder = createEncoder(spec);
+        note = spec.note;
         App.report(ctx, "source " + srcW + "x" + srcH + " rot=" + rotation
                 + " -> output " + outW + "x" + outH + " mode=" + mode
                 + " strength=" + strength
@@ -196,7 +207,7 @@ public final class Transcoder {
         MediaCodec decoder = null;
         try {
             currentStep = "Preparing shaders";
-            gl.init(encSurface, srcW, srcH, rotation, mode, strength);
+            gl.init(encSurface, srcW, srcH, rotation, mode, strength, hlg);
             encoder.start();
 
             currentStep = "Decoding";
@@ -510,14 +521,19 @@ public final class Transcoder {
                 // 1: full HDR signalling, 2: no bit-depth key, 3: Main10 profile only
                 int[][] attempts = {{1}, {2}, {3}};
                 for (int[] a : attempts) {
+                    MediaCodec c = null;
                     try {
-                        MediaCodec c = MediaCodec.createByCodecName(info.getName());
+                        c = MediaCodec.createByCodecName(info.getName());
                         c.configure(hdrFormat(spec, a[0]), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
                         spec.note = "Main10" + (advertised ? "" : " (not advertised)")
                                 + ", signalling variant " + a[0];
                         return c;
                     } catch (Exception e) {
                         Log.w(TAG, "HDR encoder attempt " + a[0] + " failed: " + e);
+                        if (c != null) try {
+                            c.release();
+                        } catch (Exception ignored) {
+                        }
                     }
                 }
             }

@@ -38,6 +38,12 @@ public class CheckMath {
         return 1.0 + (peakNits(s) / whiteNits(s) - 1.0) * t;
     }
 
+    // HLG signal -> display nits, BT.2100 OETF inverse plus the 1.2 system gamma
+    static double hlgNits(double e) {
+        double y = e < 0.5 ? e * e / 3.0 : (Math.exp((e - 0.55991073) / 0.17883277) + 0.28466892) / 12.0;
+        return 1000.0 * y * Math.pow(Math.max(y, 1e-5), 0.2);
+    }
+
     static void near(String what, double got, double want, double tol) {
         if (Math.abs(got - want) > tol) {
             throw new AssertionError(what + ": got " + got + ", want " + want);
@@ -46,6 +52,11 @@ public class CheckMath {
     }
 
     public static void main(String[] a) {
+        // HLG: 75 % signal is the diffuse-white 203 nits on a 1000-nit display
+        near("HLG(0.75) nits", hlgNits(0.75), 203.1, 0.5);
+        near("HLG(1.0) nits", hlgNits(1.0), 1000, 1);
+        near("HLG(0.0) nits", hlgNits(0.0), 0, 1e-9);
+        near("HLG(0.5) nits", hlgNits(0.5), 1000 * (1.0 / 12.0) * Math.pow(1.0 / 12.0, 0.2), 1e-6);
         // BT.2100 PQ reference code values
         near("PQ(100 nits)", pqOetf(100), 0.5081, 0.001);
         near("PQ(1000 nits)", pqOetf(1000), 0.7518, 0.001);

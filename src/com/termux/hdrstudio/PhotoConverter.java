@@ -270,7 +270,7 @@ final class PhotoConverter {
                 float nits = Math.max(0f, tmp[i]) * white * gain;
                 float code;
                 if (nits >= 4096f) {
-                    code = 1f;
+                    code = pqOetf(nits);
                 } else {
                     int idx = (int) nits;
                     code = pq[idx] + (pq[idx + 1] - pq[idx]) * (nits - idx);

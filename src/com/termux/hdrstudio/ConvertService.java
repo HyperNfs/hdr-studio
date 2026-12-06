@@ -45,6 +45,7 @@ public class ConvertService extends Service {
         public volatile Transcoder transcoder;
         public volatile boolean cancelled;
         public volatile boolean photo;
+        public volatile String note;
         public volatile long finishedAt;
 
         public boolean finished() {
@@ -75,7 +76,7 @@ public class ConvertService extends Service {
 
         Uri src = intent.getParcelableExtra(EXTRA_SRC);
         int mode = intent.getIntExtra(EXTRA_MODE, Transcoder.MODE_AUTO);
-        float strength = intent.getFloatExtra(EXTRA_STRENGTH, 0.6f);
+        float strength = intent.getFloatExtra(EXTRA_STRENGTH, 0.4444f);
         if (src == null) {
             stopSelf();
             return START_NOT_STICKY;
@@ -110,6 +111,7 @@ public class ConvertService extends Service {
                         () -> st.cancelled);
                 st.output = pr.uri;
                 st.outputName = pr.name;
+                st.note = pr.note;
                 st.progress = 1f;
                 st.step = "Done";
                 return;
@@ -146,6 +148,7 @@ public class ConvertService extends Service {
             });
             st.transcoder = t;
             t.run();
+            st.note = t.note();
 
             ContentValues done = new ContentValues();
             done.put(MediaStore.Video.Media.IS_PENDING, 0);
@@ -217,14 +220,15 @@ public class ConvertService extends Service {
                 new Intent(this, ConvertService.class).setAction(ACTION_CANCEL),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        int pct = st.progress < 0 ? 0 : Math.round(st.progress * 100);
+        boolean indet = st.progress < 0;
+        int pct = indet ? 0 : Math.round(st.progress * 100);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle(st.photo ? "Photo \u2192 HDR10"
                         : st.mode == Transcoder.MODE_SDR_TO_HDR ? "SDR \u2192 HDR10"
                         : st.mode == Transcoder.MODE_HDR_TO_SDR ? "HDR \u2192 SDR" : "Remuxing")
                 .setContentText(starting ? "Preparing" : pct + "%")
-                .setProgress(100, pct, false)
+                .setProgress(100, pct, indet)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(open)

@@ -442,9 +442,11 @@ function playAndPump(v, pump) {
       if (done) return;
       done = true;
       v.removeEventListener("ended", stop);
+      v.removeEventListener("pause", stop); // cancel() pauses the clip
       resolve();
     };
     v.addEventListener("ended", stop);
+    v.addEventListener("pause", stop);
     v.play().then(() => {
       const tick = () => {
         if (done) return;

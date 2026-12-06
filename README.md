@@ -31,7 +31,7 @@ Pick a video or a photo. HDR Studio reads the color metadata, decides the direct
 | SDR photo (JPEG, PNG, WebP, HEIC) | **10-bit PQ HEIF** · BT.2020 · `Pictures/HDR Studio` |
 | same, if the phone's HEIF encoder refuses a surface | 16-bit **PNG + `cICP`** · BT.2020 + PQ |
 
-- **Direction is automatic** — `KEY_COLOR_TRANSFER` of ST.2084 or HLG, or unlabelled BT.2020, means the file is already HDR and gets rolled back to SDR. Everything else goes the other way.
+- **Direction is automatic** — `KEY_COLOR_TRANSFER` of ST.2084 or HLG, or unlabelled BT.2020, means the file is already HDR and gets rolled back to SDR (PQ and HLG are decoded differently, so an iPhone HLG clip is not mistaken for PQ). Everything else goes the other way.
 - **GPU tone mapping** — every frame goes decoder → `SurfaceTexture` → GLSL → encoder input surface. Nothing touches a CPU pixel buffer.
 - **Brightness is only the highlight peak** — 10 nits per percent, 400 nits at the bottom of the slider up to 4000 at the top, default 2000. SDR white never moves: it stays pinned to the BT.2408 reference white of 203 nits, so every pixel below 90 % of the signal keeps exactly the brightness, colour and contrast it had in the source. The last tenth of the range is what stretches into the peak. Turning the dial up cannot wash the picture out, because it cannot touch the midtones.
 - **Photos too** — the picker takes stills as well as video. A photo goes through the same shader and comes out as a 10-bit PQ HEIF from the device image encoder (`image/vnd.android.heic`); if that encoder refuses a surface, the pixels are converted on the CPU and written as a 16-bit PNG carrying a `cICP` chunk that says BT.2020 + PQ. Photos are saved to `Pictures/HDR Studio`.
@@ -169,9 +169,14 @@ tools/
 ## Known limits
 
 - Output has no HDR10 static metadata (mastering display), so players fall back to their default peak (often 1000 nits) and can roll a 4000-nit peak down a little; the signal itself is correct.
-- HLG sources take the PQ path for the SDR direction, so HLG→SDR is approximate.
+- HLG→SDR decodes with the BT.2100 HLG OETF inverse and the 1.2 system gamma, but it
+  has no per-frame HLG *scene* metadata, so it is close rather than exact.
+- The browser build cannot read the transfer function of a file, so HDR→SDR on the site
+  always assumes PQ: an HLG source (most iPhone screen recordings) comes out flat there.
 - Files with no color metadata at all are assumed SDR.
-- 8-bit fallback devices get PQ in 8 bits: real HDR tagging, visible banding.
+- 8-bit fallback devices get PQ in 8 bits: real HDR tagging, dithered so banding stays
+  low. The app says so under the result, because the phone's HEVC encoder advertises no
+  10-bit profile at all.
 - Subtitle and chapter tracks are not copied.
 - Photos are capped at 4096 px on the long side and only go SDR → HDR.
 - A photo only comes out as HEIF if the phone's `image/vnd.android.heic` encoder accepts

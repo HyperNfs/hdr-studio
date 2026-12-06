@@ -439,7 +439,10 @@ public class MainActivity extends Activity {
             return;
         }
         ConvertService.State s = ConvertService.state;
-        if (s.running) return;
+        if (s.running) {
+            Toast.makeText(this, "One conversion at a time", Toast.LENGTH_SHORT).show();
+            return;
+        }
 
         Intent i = new Intent(this, ConvertService.class);
         i.putExtra(ConvertService.EXTRA_SRC, source);
@@ -509,7 +512,17 @@ public class MainActivity extends Activity {
         String type = getContentResolver().getType(uri);
         boolean image = type != null && type.startsWith("image/");
         tvResultLabel.setText(image ? "SAVED TO PICTURES / HDR STUDIO" : "SAVED TO MOVIES / HDR STUDIO");
-        tvResult.setText(name == null ? "Saved" : name);
+        String note = ConvertService.state.note;
+        String extra = "";
+        if (note != null && note.startsWith("8-bit")) {
+            extra = "Encoded 8-bit PQ: this phone's HEVC encoder has no 10-bit profile, "
+                    + "so the file is real HDR but with 256 levels per channel.";
+        } else if (note != null && note.startsWith("png16")) {
+            extra = "Written as a 16-bit PQ PNG. Players that ignore the cICP tags show it washed out.";
+        } else if (note != null && note.startsWith("heic")) {
+            extra = "10-bit HEIC, PQ / BT.2020.";
+        }
+        tvResult.setText((name == null ? "Saved" : name) + (extra.isEmpty() ? "" : "\n\n" + extra));
         resultCard.setVisibility(View.VISIBLE);
         resultCard.setTag(uri);
     }
