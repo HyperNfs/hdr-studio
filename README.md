@@ -128,6 +128,10 @@ HDR Studio rotates the *sampled coordinates* instead, composed into the `Surface
 
 Not every SoC can encode 10-bit HEVC. The encoder ladder tries, in order:
 
+Any encoder that does not *advertise* a Main10 profile is skipped entirely: this phone's
+HEVC encoder accepts Main10 in `configure()` and then writes an 8-bit stream, which is how
+every conversion here used to end up as 8-bit PQ.
+
 1. Main10 + `bit-depth=10` + BT.2020 + PQ
 2. Main10 without the bit-depth key
 3. Main10 profile only
