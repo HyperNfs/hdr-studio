@@ -515,8 +515,9 @@ public class MainActivity extends Activity {
         String note = ConvertService.state.note;
         String extra = "";
         if (note != null && note.startsWith("8-bit")) {
-            extra = "Encoded 8-bit PQ: this phone's HEVC encoder has no 10-bit profile, "
-                    + "so the file is real HDR but with 256 levels per channel.";
+            extra = "Encoded as 8-bit HLG: this phone's HEVC encoder has no 10-bit profile, "
+                    + "so the peak stays between 400 and 1000 nits. HLG keeps its colour on "
+                    + "screens that cannot show HDR.";
         } else if (note != null && note.startsWith("png16")) {
             extra = "Written as a 16-bit PQ PNG. Players that ignore the cICP tags show it washed out.";
         } else if (note != null && note.startsWith("heic")) {

@@ -44,6 +44,15 @@ public class CheckMath {
         return 1000.0 * y * Math.pow(Math.max(y, 1e-5), 0.2);
     }
 
+    // the 8-bit fallback path: display nits -> HLG signal, OOTF undone first
+    static double hlgSignal(double nits) {
+        double n = nits / 1000.0;
+        double l = n * Math.pow(Math.max(n, 1e-5), -1.0 / 6.0); // OOTF y^1.2, inverted
+        l = Math.max(0, Math.min(1, l));
+        return l <= 1.0 / 12.0 ? Math.sqrt(3.0 * l)
+                : 0.17883277 * Math.log(12.0 * l - 0.28466892) + 0.55991073;
+    }
+
     static void near(String what, double got, double want, double tol) {
         if (Math.abs(got - want) > tol) {
             throw new AssertionError(what + ": got " + got + ", want " + want);
@@ -57,6 +66,10 @@ public class CheckMath {
         near("HLG(1.0) nits", hlgNits(1.0), 1000, 1);
         near("HLG(0.0) nits", hlgNits(0.0), 0, 1e-9);
         near("HLG(0.5) nits", hlgNits(0.5), 1000 * (1.0 / 12.0) * Math.pow(1.0 / 12.0, 0.2), 1e-6);
+        // the 8-bit fallback must round-trip: nits -> HLG signal -> nits
+        near("HLG encode/decode 203", hlgNits(hlgSignal(203)), 203, 0.5);
+        near("HLG encode/decode 1000", hlgNits(hlgSignal(1000)), 1000, 1);
+        near("HLG encode/decode 25", hlgNits(hlgSignal(25)), 25, 0.2);
         // BT.2100 PQ reference code values
         near("PQ(100 nits)", pqOetf(100), 0.5081, 0.001);
         near("PQ(1000 nits)", pqOetf(1000), 0.7518, 0.001);

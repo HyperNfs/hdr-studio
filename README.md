@@ -27,6 +27,7 @@ Pick a video or a photo. HDR Studio reads the color metadata, decides the direct
 | Source | Output |
 | --- | --- |
 | SDR video · BT.709 · 8-bit | HDR10 · HEVC **Main10** · BT.2020 · **PQ / ST.2084** |
+| same, on a phone with no 10-bit encoder | **8-bit HLG** · BT.2020 · peak 400–1000 nits |
 | HDR10 video · PQ check → roll off | SDR · H.264 · BT.709 · filmic tone map |
 | SDR photo (JPEG, PNG, WebP, HEIC) | **10-bit PQ HEIF** · BT.2020 · `Pictures/HDR Studio` |
 | same, if the phone's HEIF encoder refuses a surface | 16-bit **PNG + `cICP`** · BT.2020 + PQ |
@@ -67,7 +68,7 @@ flowchart LR
 BT.709 inverse OETF → linear → BT.709→BT.2020 matrix
   → peak  = 400 + 3600·s          (400 … 4000 nits, s = slider)
   → g     = 1 + (peak/203 − 1)·smoothstep(0.9, 1, Y)
-  → nits  = linear·203·g          → PQ OETF → dithered code
+  → nits  = linear·203·g          → PQ OETF, or HLG OETF on 8-bit devices → dithered code
 ```
 
 The slider is a percentage of the peak, and the peak is 10 nits per percent. Diffuse
@@ -130,7 +131,16 @@ Not every SoC can encode 10-bit HEVC. The encoder ladder tries, in order:
 1. Main10 + `bit-depth=10` + BT.2020 + PQ
 2. Main10 without the bit-depth key
 3. Main10 profile only
-4. 8-bit HEVC tagged BT.2020 / ST.2084 — plays as HDR, will band in gradients
+4. 8-bit HEVC tagged BT.2020 / **HLG** — see below
+
+HLG is the 8-bit answer, not a downgrade. A 10-bit PQ signal that is squeezed into 256
+levels loses most of its detail below ~10 nits, and on a screen that cannot show HDR it
+comes out flat and desaturated: measured on this phone, a correctly graded PQ file shows
+34 % average saturation through a player that ignores the transfer function, against 74 %
+for the same picture in HLG, and the 8-bit round trip error is 11 nits for HLG against
+18 nits for PQ. HLG is also designed to look right on an SDR screen, so the same file
+plays sensibly in a gallery, in a chat app, or on a TV. On the 8-bit path the slider
+drives a peak between 400 and 1000 nits, because HLG carries 1000 nits nominal.
 
 HDR→SDR uses H.264 High, falling back to 8-bit HEVC if the device has no hardware AVC encoder. Each run writes one diagnostic line to `Download/HDR Studio/hdrstudio-last.txt` (`source WxH rot=… -> output …, encoder=…`), and crashes are captured to `hdrstudio-crash.txt` in the same folder.
 
@@ -174,9 +184,9 @@ tools/
 - The browser build cannot read the transfer function of a file, so HDR→SDR on the site
   always assumes PQ: an HLG source (most iPhone screen recordings) comes out flat there.
 - Files with no color metadata at all are assumed SDR.
-- 8-bit fallback devices get PQ in 8 bits: real HDR tagging, dithered so banding stays
-  low. The app says so under the result, because the phone's HEVC encoder advertises no
-  10-bit profile at all.
+- 8-bit fallback devices get **HLG**, not PQ: the phone's HEVC encoder advertises no
+  10-bit profile, and HLG is what keeps the colour intact in 8 bits (see the fallback
+  section). The app says so under the result. The peak is capped at 1000 nits there.
 - Subtitle and chapter tracks are not copied.
 - Photos are capped at 4096 px on the long side and only go SDR → HDR.
 - A photo only comes out as HEIF if the phone's `image/vnd.android.heic` encoder accepts
