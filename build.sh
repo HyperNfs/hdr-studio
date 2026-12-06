@@ -23,7 +23,7 @@ aapt2 compile --dir res -o "$OUT/res.zip"
 aapt2 link -o "$OUT/base.apk" -I "$AJ" \
       --manifest AndroidManifest.xml -A assets \
       --min-sdk-version 29 --target-sdk-version 34 \
-      --version-code "$(date +%s)" --version-name "1.7" \
+      --version-code "$(date +%s)" --version-name "1.8" \
       "$OUT/res.zip"
 
 echo "== dex into apk"

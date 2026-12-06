@@ -60,13 +60,13 @@ void main() {
       dot(lin, vec3(0.0691, 0.9195, 0.0114)),
       dot(lin, vec3(0.0164, 0.0880, 0.8956)));
     float y = dot(lin2020, vec3(0.2627, 0.6780, 0.0593));
-    // white is pinned at the BT.2408 reference (203 nits) so an SDR pixel keeps its exact
+    // SDR white is pinned (450 nits for phone screens) so an SDR pixel keeps its exact
     // brightness; the slider only moves the peak (400..4000 nits, 10 per percent) and the
     // last tenth of the range stretches into it
     float peak = 400.0 + 3600.0 * uStrength;
     float t = smoothstep(0.90, 1.0, clamp(y, 0.0, 1.0));
-    float gain = 1.0 + (peak / 203.0 - 1.0) * t;
-    vec3 nits = lin2020 * 203.0 * gain;
+    float gain = 1.0 + (peak / 450.0 - 1.0) * t;
+    vec3 nits = lin2020 * 450.0 * gain;
     vec3 code = vec3(pqOetf(nits.r), pqOetf(nits.g), pqOetf(nits.b));
     float d = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
     gl_FragColor = vec4(code + (d - 0.5) / 255.0, 1.0);

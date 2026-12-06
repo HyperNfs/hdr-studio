@@ -247,8 +247,8 @@ final class PhotoConverter {
             for (int i = 0; i <= 4096; i++) pq[i] = pqOetf(i);
             pq[4097] = 1f;
             float st = Math.max(0f, Math.min(1f, strength));
-            white = 203f;                 // BT.2408 reference white, fixed
-            peak = 400f + 3600f * st;
+            white = 450f;                 // SDR white, matched to what this class of screen shows
+            peak = Math.max(400f + 3600f * st, 472.5f);
         }
 
         private static float pqOetf(float nits) {
@@ -262,7 +262,7 @@ final class PhotoConverter {
             for (int i = 0; i < 3; i++) tmp[i] = M[i][0] * lr + M[i][1] * lg + M[i][2] * lb;
             float yv = 0.2627f * tmp[0] + 0.6780f * tmp[1] + 0.0593f * tmp[2];
             yv = Math.max(0f, Math.min(1f, yv));
-            // same curve as the shader: midtones ride at y * white, the top fifth stretches
+            // same curve as the shader: midtones ride at y * white, the top tenth stretches
             float t = Math.max(0f, Math.min(1f, (yv - 0.9f) / 0.1f));
             t = t * t * (3f - 2f * t);
             float gain = 1f + (peak / white - 1f) * t;

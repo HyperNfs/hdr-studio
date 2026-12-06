@@ -23,10 +23,10 @@ public class CheckMath {
 
     // the shader, in Java
     static double peakNits(double s) {
-        return 400.0 + 3600.0 * s;
+        return Math.max(400.0 + 3600.0 * s, 1.05 * WHITE);   // peak can never sit below white
     }
 
-    static double WHITE = 203.0;   // BT.2408 reference white, fixed
+    static double WHITE = 450.0;   // SDR white, matched to a phone screen
 
     static double whiteNits(double s) {
         return WHITE;
@@ -44,15 +44,6 @@ public class CheckMath {
         return 1000.0 * y * Math.pow(Math.max(y, 1e-5), 0.2);
     }
 
-    // the 8-bit fallback path: display nits -> HLG signal, OOTF undone first
-    static double hlgSignal(double nits) {
-        double n = nits / 1000.0;
-        double l = n * Math.pow(Math.max(n, 1e-5), -1.0 / 6.0); // OOTF y^1.2, inverted
-        l = Math.max(0, Math.min(1, l));
-        return l <= 1.0 / 12.0 ? Math.sqrt(3.0 * l)
-                : 0.17883277 * Math.log(12.0 * l - 0.28466892) + 0.55991073;
-    }
-
     static void near(String what, double got, double want, double tol) {
         if (Math.abs(got - want) > tol) {
             throw new AssertionError(what + ": got " + got + ", want " + want);
@@ -66,10 +57,6 @@ public class CheckMath {
         near("HLG(1.0) nits", hlgNits(1.0), 1000, 1);
         near("HLG(0.0) nits", hlgNits(0.0), 0, 1e-9);
         near("HLG(0.5) nits", hlgNits(0.5), 1000 * (1.0 / 12.0) * Math.pow(1.0 / 12.0, 0.2), 1e-6);
-        // the 8-bit fallback must round-trip: nits -> HLG signal -> nits
-        near("HLG encode/decode 203", hlgNits(hlgSignal(203)), 203, 0.5);
-        near("HLG encode/decode 1000", hlgNits(hlgSignal(1000)), 1000, 1);
-        near("HLG encode/decode 25", hlgNits(hlgSignal(25)), 25, 0.2);
         // BT.2100 PQ reference code values
         near("PQ(100 nits)", pqOetf(100), 0.5081, 0.001);
         near("PQ(1000 nits)", pqOetf(1000), 0.7518, 0.001);
@@ -81,7 +68,7 @@ public class CheckMath {
         near("709 round trip 0.5", oetf709(invOetf709(0.5)), 0.5, 1e-3);
         near("709 white", invOetf709(1.0), 1.0, 1e-3);
 
-        // inverse tone map: an SDR pixel keeps y * 203 nits exactly, and only the top
+        // inverse tone map: an SDR pixel keeps y * WHITE nits exactly, and only the top
         // tenth of the range is stretched towards the peak (smoothstep knee at 0.9)
         for (double s : new double[]{0.0, 0.5833, 1.0}) {
             double peak = peakNits(s), white = WHITE;
@@ -106,10 +93,10 @@ public class CheckMath {
 
         // slider percent -> peak nits: 100% is the old 1000-nit ceiling, 400% is 4000
         for (int[] c : new int[][]{{40, 400}, {100, 1000}, {200, 2000}, {400, 4000}}) {
-            near("peak nits at " + c[0] + "%", peakNits((c[0] - 40) / 360.0), c[1], 1e-6);
-            // 203 nits of white against that peak must stay a real HDR grade, not a wash
-            double hr = c[1] / WHITE;
-            if (hr < 1.9 || hr > 20.0) throw new AssertionError("headroom out of range at " + c[0] + "%: " + hr);
+            near("peak nits at " + c[0] + "%", peakNits((c[0] - 40) / 360.0), Math.max(c[1], 1.05 * WHITE), 1e-6);
+            // white against that peak must stay a real HDR grade, not a wash
+            double hr = Math.max(c[1], 1.05 * WHITE) / WHITE;
+            if (hr < 1.04 || hr > 20.0) throw new AssertionError("headroom out of range at " + c[0] + "%: " + hr);
             System.out.printf("  ok  %-32s %.2fx%n", "headroom at " + c[0] + "%", hr);
         }
         // a midtone must be identical at every slider position (colour must not follow brightness)

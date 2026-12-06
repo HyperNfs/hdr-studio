@@ -32,7 +32,7 @@ final class GlRenderer {
     private Surface inputSurface;
 
     private int program;
-    private int uTexMatrix, uMode, uStrength, uHlg, uOutHlg, uTex, aPos;
+    private int uTexMatrix, uMode, uStrength, uHlg, uTex, aPos;
     private FloatBuffer quad;
     private int texId;
     private int texW, texH;
@@ -61,7 +61,6 @@ final class GlRenderer {
             + "uniform float uMode;\n"       // 0 = SDR->HDR, 1 = HDR->SDR
             + "uniform float uStrength;\n"
             + "uniform float uHlg;\n"       // 1 = source is HLG, 0 = PQ
-            + "uniform float uOutHlg;\n"    // 1 = write HLG, 0 = write PQ
             + "varying vec2 vTex;\n"
             + "float pqOetf(float nits) {\n"
             + "  float y = clamp(nits / 10000.0, 0.0, 1.0);\n"
@@ -83,16 +82,6 @@ final class GlRenderer {
             + "vec3 invOetf709(vec3 c) {\n"
             + "  return mix(c / 4.5, pow((c + 0.099) / 1.099, vec3(1.0 / 0.45)), step(0.081, c));\n"
             + "}\n"
-            // BT.2100 HLG OETF. 8-bit PQ throws away most of the detail below ~10 nits and
-            // looks flat on screens that cannot show HDR, so the 8-bit fallback writes HLG.
-            + "vec3 hlgOetf(vec3 nits) {\n"
-            + "  vec3 n = nits / 1000.0;\n"
-            + "  float ys = max(dot(n, vec3(0.2627, 0.6780, 0.0593)), 1e-5);\n"
-            + "  vec3 L = clamp(n * pow(ys, -1.0 / 6.0), 0.0, 1.0);\n" // undo the OOTF
-            + "  return mix(sqrt(3.0 * L),\n"
-            + "             0.17883277 * log(max(12.0 * L - 0.28466892, vec3(1e-6))) + 0.55991073,\n"
-            + "             step(vec3(1.0 / 12.0), L));\n"
-            + "}\n"
             + "vec3 oetf709(vec3 c) {\n"
             + "  return mix(c * 4.5, 1.099 * pow(max(c, 0.0), vec3(0.45)) - 0.099, step(0.018, c));\n"
             + "}\n"
@@ -105,19 +94,15 @@ final class GlRenderer {
             + "      dot(lin, vec3(0.0691, 0.9195, 0.0114)),\n"
             + "      dot(lin, vec3(0.0164, 0.0880, 0.8956)));\n"
             + "    float y = dot(lin2020, vec3(0.2627, 0.6780, 0.0593));\n"
-            // BT.2408 reference white (203 nits) is fixed: an SDR pixel keeps its exact
-            // brightness, so colour, saturation and contrast arrive untouched, and the
-            // slider only moves the highlight peak (10 nits per percent, 400..4000). Any
-            // global gain, however small, is what made the picture look washed out before.
-            + "    float peak = 400.0 + 3600.0 * uStrength;\n"
-            // HLG carries 1000 nits nominal, so the 8-bit path squeezes the range into 400..1000
-            + "    if (uOutHlg > 0.5) peak = 400.0 + 600.0 * uStrength;\n"
+            // SDR white is pinned at 450 nits, which is what an SDR video looks like on this
+            // class of screen, so the picture arrives at the brightness of the file it came
+            // from; only the top tenth of the range stretches toward the peak (10 nits per
+            // percent, 400..4000). Any global gain is what made it look washed out before.
+            + "    float peak = max(400.0 + 3600.0 * uStrength, 472.5);\n"
             + "    float t = smoothstep(0.90, 1.0, clamp(y, 0.0, 1.0));\n"
-            + "    float gain = 1.0 + (peak / 203.0 - 1.0) * t;\n"
-            + "    vec3 nits = lin2020 * 203.0 * gain;\n"
-            + "    vec3 code = uOutHlg > 0.5\n"
-            + "        ? hlgOetf(nits)\n"
-            + "        : vec3(pqOetf(nits.r), pqOetf(nits.g), pqOetf(nits.b));\n"
+            + "    float gain = 1.0 + (peak / 450.0 - 1.0) * t;\n"
+            + "    vec3 nits = lin2020 * 450.0 * gain;\n"
+            + "    vec3 code = vec3(pqOetf(nits.r), pqOetf(nits.g), pqOetf(nits.b));\n"
             + "    float d = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);\n"
             + "    gl_FragColor = vec4(code + (d - 0.5) / 255.0, 1.0);\n"
             + "  } else {\n"
@@ -136,18 +121,18 @@ final class GlRenderer {
 
     /** Builds the EGL chain. rotation is clockwise degrees (0/90/180/270). */
     void init(Surface encoderSurface, int srcW, int srcH, int rotation, int mode, float strength,
-              boolean hlg, boolean outHlg) {
-        init(encoderSurface, null, srcW, srcH, rotation, mode, strength, hlg, outHlg);
+              boolean hlg) {
+        init(encoderSurface, null, srcW, srcH, rotation, mode, strength, hlg);
     }
 
     /** Same chain, but the source is one still bitmap instead of a video stream. */
     void initPhoto(Surface encoderSurface, android.graphics.Bitmap bmp, float strength) {
         init(encoderSurface, bmp, bmp.getWidth(), bmp.getHeight(), 0, Transcoder.MODE_SDR_TO_HDR,
-                strength, false, false);
+                strength, false);
     }
 
     private void init(Surface encoderSurface, android.graphics.Bitmap bmp, int srcW, int srcH,
-                      int rotation, int mode, float strength, boolean hlg, boolean outHlg) {
+                      int rotation, int mode, float strength, boolean hlg) {
         texW = srcW;
         texH = srcH;
 
@@ -187,7 +172,6 @@ final class GlRenderer {
         uMode = GLES20.glGetUniformLocation(program, "uMode");
         uStrength = GLES20.glGetUniformLocation(program, "uStrength");
         uHlg = GLES20.glGetUniformLocation(program, "uHlg");
-        uOutHlg = GLES20.glGetUniformLocation(program, "uOutHlg");
         uTex = GLES20.glGetUniformLocation(program, "uTex");
         aPos = GLES20.glGetAttribLocation(program, "aPos");
         quad = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -238,7 +222,6 @@ final class GlRenderer {
         GLES20.glUniform1f(uMode, mode == Transcoder.MODE_HDR_TO_SDR ? 1f : 0f);
         GLES20.glUniform1f(uStrength, Math.max(0f, Math.min(1f, strength)));
         GLES20.glUniform1f(uHlg, hlg && mode == Transcoder.MODE_HDR_TO_SDR ? 1f : 0f);
-        GLES20.glUniform1f(uOutHlg, outHlg && mode == Transcoder.MODE_SDR_TO_HDR ? 1f : 0f);
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
     }
 

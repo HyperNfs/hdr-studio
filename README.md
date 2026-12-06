@@ -27,14 +27,14 @@ Pick a video or a photo. HDR Studio reads the color metadata, decides the direct
 | Source | Output |
 | --- | --- |
 | SDR video · BT.709 · 8-bit | HDR10 · HEVC **Main10** · BT.2020 · **PQ / ST.2084** |
-| same, on a phone with no 10-bit encoder | **8-bit HLG** · BT.2020 · peak 400–1000 nits |
+| same, on a phone with no 10-bit encoder | **8-bit PQ** · BT.2020 · peak up to the slider |
 | HDR10 video · PQ check → roll off | SDR · H.264 · BT.709 · filmic tone map |
 | SDR photo (JPEG, PNG, WebP, HEIC) | **10-bit PQ HEIF** · BT.2020 · `Pictures/HDR Studio` |
 | same, if the phone's HEIF encoder refuses a surface | 16-bit **PNG + `cICP`** · BT.2020 + PQ |
 
 - **Direction is automatic** — `KEY_COLOR_TRANSFER` of ST.2084 or HLG, or unlabelled BT.2020, means the file is already HDR and gets rolled back to SDR (PQ and HLG are decoded differently, so an iPhone HLG clip is not mistaken for PQ). Everything else goes the other way.
 - **GPU tone mapping** — every frame goes decoder → `SurfaceTexture` → GLSL → encoder input surface. Nothing touches a CPU pixel buffer.
-- **Brightness is only the highlight peak** — 10 nits per percent, 400 nits at the bottom of the slider up to 4000 at the top, default 2000. SDR white never moves: it stays pinned to the BT.2408 reference white of 203 nits, so every pixel below 90 % of the signal keeps exactly the brightness, colour and contrast it had in the source. The last tenth of the range is what stretches into the peak. Turning the dial up cannot wash the picture out, because it cannot touch the midtones.
+- **Brightness is only the highlight peak** — 10 nits per percent, 400 nits at the bottom of the slider up to 4000 at the top, default 2000. SDR white never moves: it stays pinned at 450 nits, which is how bright an SDR video sits on a phone screen, so every pixel below 90 % of the signal keeps exactly the brightness, colour and contrast it had in the source. The last tenth of the range is what stretches into the peak. Turning the dial up cannot wash the picture out, because it cannot touch the midtones.
 - **Photos too** — the picker takes stills as well as video. A photo goes through the same shader and comes out as a 10-bit PQ HEIF from the device image encoder (`image/vnd.android.heic`); if that encoder refuses a surface, the pixels are converted on the CPU and written as a 16-bit PNG carrying a `cICP` chunk that says BT.2020 + PQ. Photos are saved to `Pictures/HDR Studio`.
 - **Audio is never re-encoded** — the AAC track is copied sample for sample, so it sounds exactly like the original.
 - **Survives backgrounding** — conversion runs in a foreground service with a live progress notification.
@@ -66,31 +66,32 @@ flowchart LR
 
 ```
 BT.709 inverse OETF → linear → BT.709→BT.2020 matrix
-  → peak  = 400 + 3600·s          (400 … 4000 nits, s = slider)
-  → g     = 1 + (peak/203 − 1)·smoothstep(0.9, 1, Y)
-  → nits  = linear·203·g          → PQ OETF, or HLG OETF on 8-bit devices → dithered code
+  → peak  = max(400 + 3600·s, 472.5)   (400 … 4000 nits, s = slider)
+  → g     = 1 + (peak/450 − 1)·smoothstep(0.9, 1, Y)
+  → nits  = linear·450·g               → PQ OETF → dithered code
 ```
 
 The slider is a percentage of the peak, and the peak is 10 nits per percent. Diffuse
-white is fixed at the BT.2408 reference of 203 nits — this is what makes the conversion
-faithful, and it is why the slider cannot wash the picture out:
+white is fixed at 450 nits — the point where an SDR video sits on a phone screen, measured
+by eye against SDR and HDR copies of the same frame on a 490-nit panel — and it is why the
+slider cannot wash the picture out:
 
 | slider | SDR white | highlight peak | headroom |
 | --- | --- | --- | --- |
-| 40 % | 203 nits | 400 nits | 1.97× |
-| 100 % | 203 nits | 1 000 nits | 4.9× |
-| 200 % (default) | 203 nits | 2 000 nits | 9.9× |
-| 400 % | 203 nits | 4 000 nits | 19.7× |
+| 40 % | 450 nits | 472 nits | 1.05× |
+| 100 % | 450 nits | 1 000 nits | 2.2× |
+| 200 % (default) | 450 nits | 2 000 nits | 4.4× |
+| 400 % | 450 nits | 4 000 nits | 8.9× |
 
-Everything below 90 % of the source signal is `y · 203`, i.e. exactly the SDR
+Everything below 90 % of the source signal is `y · 450`, i.e. exactly the SDR
 relationship, so contrast and saturation pass through untouched. Above that a smoothstep
 knee stretches the last tenth of the range up to the peak, which is where genuine
-highlights live. The gain tops out at peak/203, so nothing clips in the maths.
+highlights live. The gain tops out at peak/450, so nothing clips in the maths.
 
 **HDR → SDR**
 
 ```
-PQ EOTF → nits → BT.2020→BT.709 matrix → ÷ 203
+PQ EOTF → nits → BT.2020→BT.709 matrix → ÷ 203 (reference white)
   → ACES-style curve (x(2.51x+0.03))/(x(2.43x+0.59)+0.14) → BT.709 OETF
 ```
 
@@ -102,8 +103,8 @@ The constants are checked against reference values in `tools/CheckMath.java` (`j
 | PQ(1000 nits) | 0.75183 |
 | PQ⁻¹(0.7518) | 999.75 nits |
 | BT.709 OETF round trip | exact |
-| SDR white @ 400 % | 4000.0 nits (203 white × 19.7) |
-| 18 % grey | 36.5 nits at every slider position |
+| SDR white @ 400 % | 4000.0 nits (450 white × 8.9) |
+| 18 % grey | 81 nits at every slider position |
 | midtone gain | 1.000 below Y = 0.9 (no lift, ever) |
 | mid grey vs slider | identical at 40 % and 400 % |
 | 1000-nit white → SDR linear | 0.9846 (no clip) |
@@ -135,16 +136,15 @@ every conversion here used to end up as 8-bit PQ.
 1. Main10 + `bit-depth=10` + BT.2020 + PQ
 2. Main10 without the bit-depth key
 3. Main10 profile only
-4. 8-bit HEVC tagged BT.2020 / **HLG** — see below
+4. 8-bit HEVC tagged BT.2020 / PQ, with dither — see below
 
-HLG is the 8-bit answer, not a downgrade. A 10-bit PQ signal that is squeezed into 256
-levels loses most of its detail below ~10 nits, and on a screen that cannot show HDR it
-comes out flat and desaturated: measured on this phone, a correctly graded PQ file shows
-34 % average saturation through a player that ignores the transfer function, against 74 %
-for the same picture in HLG, and the 8-bit round trip error is 11 nits for HLG against
-18 nits for PQ. HLG is also designed to look right on an SDR screen, so the same file
-plays sensibly in a gallery, in a chat app, or on a TV. On the 8-bit path the slider
-drives a peak between 400 and 1000 nits, because HLG carries 1000 nits nominal.
+The 8-bit path stays in PQ on purpose. HLG was tried first, because an HLG file holds its
+colour in a player that ignores the transfer function, but HLG is display-referred: its
+curve scales with the peak of the screen, so on a 490-nit phone the whole grade renders at
+about half brightness and the picture comes out dark and flat. PQ is absolute — 450 nits of
+white is 450 nits on any display — so the same file looks right on the phone that made it.
+The cost is that a player which ignores the transfer function shows PQ codes as a pale
+image; the dither in the shader keeps the banding out of the 256 levels.
 
 HDR→SDR uses H.264 High, falling back to 8-bit HEVC if the device has no hardware AVC encoder. Each run writes one diagnostic line to `Download/HDR Studio/hdrstudio-last.txt` (`source WxH rot=… -> output …, encoder=…`), and crashes are captured to `hdrstudio-crash.txt` in the same folder.
 

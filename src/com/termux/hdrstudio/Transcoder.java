@@ -197,11 +197,8 @@ public final class Transcoder {
         currentStep = "Starting encoder";
         MediaCodec encoder = createEncoder(spec);
         note = spec.note;
-        // the 8-bit fallback writes HLG instead of PQ: it survives an SDR screen
-        boolean outHlg = hdr && !spec.hdr;
         App.report(ctx, "source " + srcW + "x" + srcH + " rot=" + rotation
-                + " -> output " + outW + "x" + outH
-                + (outHlg ? " hlg" : " pq")
+                + " -> output " + outW + "x" + outH + " pq"
                 + " mode=" + mode
                 + " strength=" + strength
                 + " encoder=" + spec.mime + " note=" + spec.note);
@@ -211,7 +208,7 @@ public final class Transcoder {
         MediaCodec decoder = null;
         try {
             currentStep = "Preparing shaders";
-            gl.init(encSurface, srcW, srcH, rotation, mode, strength, hlg, outHlg);
+            gl.init(encSurface, srcW, srcH, rotation, mode, strength, hlg);
             encoder.start();
 
             currentStep = "Decoding";
@@ -541,7 +538,7 @@ public final class Transcoder {
             }
             // device cannot do 10-bit: fall back to 8-bit BT.2020 PQ (still tagged HDR)
             spec.hdr = false;
-            spec.note = "8-bit HLG fallback; encoders=" + hevcEncoders();
+            spec.note = "8-bit PQ fallback; encoders=" + hevcEncoders();
             MediaCodec c = createSdrHevc(spec);
             Log.w(TAG, "No Main10 encoder, using 8-bit HEVC");
             return c;
@@ -563,8 +560,7 @@ public final class Transcoder {
         MediaFormat f = baseFormat(spec);
         try {
             f.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020);
-            // HLG, not PQ: in 8 bits PQ leaves the picture flat on an SDR-only screen
-            f.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_HLG);
+            f.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_ST2084);
             f.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
         } catch (Exception ignored) {
         }

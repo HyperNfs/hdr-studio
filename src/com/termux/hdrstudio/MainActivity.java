@@ -367,7 +367,7 @@ public class MainActivity extends Activity {
     }
 
     private String hintFor(int p) {
-        return "SDR white stays at 203 nits, highlights reach " + p * 10
+        return "SDR white stays at 450 nits, highlights reach " + p * 10
                 + ". Colour and contrast are untouched; only the top of the range is stretched.";
     }
 
@@ -515,9 +515,8 @@ public class MainActivity extends Activity {
         String note = ConvertService.state.note;
         String extra = "";
         if (note != null && note.startsWith("8-bit")) {
-            extra = "Encoded as 8-bit HLG: this phone's HEVC encoder has no 10-bit profile, "
-                    + "so the peak stays between 400 and 1000 nits. HLG keeps its colour on "
-                    + "screens that cannot show HDR.";
+            extra = "Encoded 8-bit PQ: this phone's HEVC encoder has no 10-bit profile, so the "
+                    + "file is real HDR with only 256 levels per channel.";
         } else if (note != null && note.startsWith("png16")) {
             extra = "Written as a 16-bit PQ PNG. Players that ignore the cICP tags show it washed out.";
         } else if (note != null && note.startsWith("heic")) {
